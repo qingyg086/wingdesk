@@ -1,27 +1,12 @@
-// 中文展示用的词表：数据库和工具参数保持 τ-bench 英文原值，只在界面上翻译。
 // AIRPORT_CITY / ENUMS 由 data/airline/airports_zh.json、enums_zh.json 生成，改动请两边同步。
 
 export const AIRPORT_CITY: Record<string, string> = {
-  "SFO": "旧金山",
   "JFK": "纽约",
-  "LAX": "洛杉矶",
-  "ORD": "芝加哥",
-  "DFW": "达拉斯",
-  "DEN": "丹佛",
   "SEA": "西雅图",
-  "ATL": "亚特兰大",
-  "MIA": "迈阿密",
+  "DEN": "丹佛",
+  "PDX": "波特兰",
   "BOS": "波士顿",
-  "PHX": "菲尼克斯",
-  "IAH": "休斯敦",
-  "LAS": "拉斯维加斯",
-  "MCO": "奥兰多",
-  "EWR": "纽瓦克",
-  "CLT": "夏洛特",
-  "MSP": "明尼阿波利斯",
-  "DTW": "底特律",
-  "PHL": "费城",
-  "LGA": "纽约"
+  "SFO": "旧金山"
 }
 
 export const ENUMS: Record<string, Record<string, string>> = {
@@ -97,7 +82,7 @@ export function enumZh(category: string, value: unknown): string {
   return ENUMS[category]?.[v] ?? v
 }
 
-// 把一次工具调用翻译成一行中文，例如"搜索直飞航班 · 纽约 JFK → 西雅图 SEA · 2024-05-20"
+// 把一次工具调用翻译成一行中文，例如"搜索直飞航班 · 纽约 JFK → 西雅图 SEA · 2026-04-20"
 export function describeTool(name: string, args: Record<string, unknown> = {}): string {
   const parts = [TOOL_LABELS[name] ?? name]
   if (args.origin && args.destination) parts.push(`${airport(args.origin)} → ${airport(args.destination)}`)

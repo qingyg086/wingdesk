@@ -1,5 +1,4 @@
 {
-  "_note": "数据库与工具中的编码保持 τ-bench 英文原值；本文件只用于展示层和 MySQL 生成列。改动这里后需重新生成 agent/database/airline_schema.sql。",
   "cabin": {
     "basic_economy": "基础经济舱",
     "economy": "经济舱",

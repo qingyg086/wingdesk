@@ -8,11 +8,11 @@ AGENT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 sys.path.insert(0, AGENT_DIR)
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 
-from router import chat
+from router import auth, chat
 from service.chat_service import close_agent_system, init_agent_system
 from core.mcp.mcp_manager import mcp_registry
 from core import clock
@@ -45,18 +45,24 @@ async def lifespan(app: FastAPI):
     finally:
         await mcp_registry.stop()
 
-app = FastAPI(title="WingDesk API", description="翼枢 WingDesk 航空客服多智能体平台", lifespan=lifespan)
+app = FastAPI(title="WingDesk API", version="0.1.0", description="翼枢 WingDesk 航空客服多智能体平台", lifespan=lifespan)
 
-# 配置跨域
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-Trace-ID"],
-)
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    # Validation errors can include the raw password supplied to the login endpoint.
+    return JSONResponse({"detail": "请求格式不正确"}, status_code=422)
+
+
+@app.middleware("http")
+async def private_api(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+app.include_router(auth.router, prefix="/api")
 # 注册路由
 app.include_router(chat.router, prefix="/api")
 
@@ -71,4 +77,4 @@ async def health():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("app_main:app", host="0.0.0.0", port=5000, reload=True)
+    uvicorn.run("app_main:app", host="127.0.0.1", port=5000, reload=True)

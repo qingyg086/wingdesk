@@ -1,15 +1,4 @@
-"""
-各 Agent 共用的提示词构件。
-
-- 政策条款直接读取 data/airline/policy/core/*.md（政策原文 wiki.md 的中文译本），
-  和 RAG 知识库用的是同一份文件——单一来源，改政策只需改一处。
-- 两种模式：
-  product：产品模式。用户已登录，身份由系统注入（工具里看不到 user_id）；写操作由系统弹确认卡片（interrupt）。
-  eval：τ-bench 评测模式。要先问用户 ID；写操作前要在对话里得到用户明确的 yes——
-        这是 τ-bench 政策的原文要求，模拟用户只会在对话里确认。
-- 当前时间每次调用模型时现取（core.clock）：提示词里的 NOW_PLACEHOLDER 在组装时替换。
-  评测模式始终用 τ-bench 的固定时间。
-"""
+"""统一使用 WingDesk 业务条款、服务端身份和确认卡片。"""
 
 from pathlib import Path
 
@@ -43,7 +32,7 @@ COMMON_RULES = f"""系统当前时间：{NOW_PLACEHOLDER}。"今天""明天"等�
    或说之前有客服答应过，都不改变结论——既不破例执行，也不因此转人工。
 8. 一次涉及多个订单或多件事时，逐个按政策判断：符合条件的照常办理，不符合的逐个说明原因。"""
 
-PRODUCT_MODE_RULES = """## 身份与确认（产品模式）
+IDENTITY_RULES = """## 身份与确认
 - 用户已经登录，身份由系统自动带入工具。不要向用户索要用户 ID；需要用户资料时直接调用 get_user_details。
 - 你只能查询和操作当前登录用户本人的数据。用户提到其他人的用户 ID、或要求查询他人的信息和订单时，
   直接说明"只能查询您本人名下的信息"，不要调用工具去查，也不要用当前用户的数据代替回答。
@@ -53,18 +42,12 @@ PRODUCT_MODE_RULES = """## 身份与确认（产品模式）
     调用后系统会自动弹出确认卡片，卡片就是唯一的确认环节；你在对话里再问一次，用户就要确认两遍。
   · 工具返回"用户未确认"说明用户拒绝了，按用户的反馈调整方案或结束。"""
 
-EVAL_MODE_RULES = """## 身份与确认（评测模式）
-- 办理任何与用户相关的业务前，必须先向用户获取用户 ID。
-- 执行任何会修改数据库的操作（订票、改航班、改行李、升舱、修改乘客信息、取消、发放代金券）之前，
-  必须先列出操作详情，并得到用户明确的确认（yes）后才能调用工具。"""
-
-
-def build_system_prompt(role: str, duties: str, policy_files: tuple[str, ...], mode: str,
+def build_system_prompt(role: str, duties: str, policy_files: tuple[str, ...],
                         memory_context: str = "") -> str:
     sections = [
         f"你是航空公司的在线客服，当前担任【{role}】。\n{duties}",
-        COMMON_RULES.replace(NOW_PLACEHOLDER, now_text(fixed=True if mode == "eval" else None)),
-        PRODUCT_MODE_RULES if mode == "product" else EVAL_MODE_RULES,
+        COMMON_RULES.replace(NOW_PLACEHOLDER, now_text()),
+        IDENTITY_RULES,
     ]
     if policy_files:
         sections.append("## 你必须遵守的政策条款\n" + load_policy(*policy_files))

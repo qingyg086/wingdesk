@@ -174,7 +174,7 @@ async def validate(preset: list[dict], cases: list[dict]) -> dict:
             raise RuntimeError("temporary Milvus cache could not initialize")
         for _, question, answer in entries:
             await cache.set_cache(question, answer)
-        seeded = client.query(collection_name="qa_semantic_cache", filter='scope == "public"',
+        seeded = client.query(collection_name="wingdesk_qa_v2", filter='scope == "public"',
                               output_fields=["question"], limit=len(entries) + 1)
         if len(seeded) != len(entries):
             raise RuntimeError(f"temporary cache contains {len(seeded)}/{len(entries)} preset entries")

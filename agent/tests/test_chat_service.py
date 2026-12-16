@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 
-from test_graph import DATE, MIA, R, World, say, tool_call   # noqa: E402
+from test_graph import DATE, RIVER, R, World, say, tool_call   # noqa: E402
 from fake_llm import ScriptedLLM  # noqa: E402
 from core.workflow.graph_manager import AgentGraphManager  # noqa: E402
 from core.workflow.runner import make_config  # noqa: E402
@@ -43,9 +43,9 @@ async def test_sse_confirm_event_and_resume(rw):
         cs.graph, cs.memory = w.graph, None
         w.llm.routes = [R("booking_agent")]
         w.llm.script = [w.booking_call(), say("预订成功！")]
-        before = w.reservations(MIA)
+        before = w.reservations(RIVER)
 
-        ev = await collect(cs.stream_chat("就订这个", MIA, "web1"))
+        ev = await collect(cs.stream_chat("就订这个", RIVER, "web1"))
         assert meta_of(ev)["route"] == ["orchestrator", "booking_agent"]
         assert [e["step"]["key"] for e in ev if e.get("step", {}).get("kind") == "node"] == \
             ["orchestrator", "booking_agent"]
@@ -53,12 +53,17 @@ async def test_sse_confirm_event_and_resume(rw):
         assert next(e["confirm"] for e in ev if "confirm" in e)["action"] == "book_reservation"
         assert "请确认以下操作" in text_of(ev)
         assert ev[-2].keys() == {"meta"} and ev[-1] == {"done": True}
-        assert w.reservations(MIA) == before
+        assert w.reservations(RIVER) == before
 
-        ev = await collect(cs.stream_chat("", MIA, "web1", confirm=True))     # 前端点【确认】
+        oid = next(e["confirm"]["operation_id"] for e in ev if "confirm" in e)
+        stale = await collect(cs.stream_chat("", RIVER, "web1", confirm=True, operation_id="f"*32))
+        assert stale[0].get("error") and w.reservations(RIVER) == before
+        ev = await collect(cs.stream_chat("", RIVER, "web1", confirm=True, operation_id=oid))     # 前端点【确认】
         assert meta_of(ev)["route"] == ["confirm", "booking_agent"]
         assert text_of(ev) == "预订成功！"
-        assert len(w.reservations(MIA)) == len(before) + 1
+        duplicate = await collect(cs.stream_chat("", RIVER, "web1", confirm=True, operation_id=oid))
+        assert "未重复执行" in text_of(duplicate)
+        assert len(w.reservations(RIVER)) == len(before) + 1
 
 
 @pytest.mark.asyncio
@@ -70,7 +75,7 @@ async def test_tokens_stream_incrementally(rw):
         cs.graph, cs.memory = w.graph, None
         w.llm.routes = [R("policy_agent")]
         w.llm.script = [say("经济舱可免费托运一件行李。")]
-        ev = await collect(cs.stream_chat("经济舱能托运几件", MIA, "s1"))
+        ev = await collect(cs.stream_chat("经济舱能托运几件", RIVER, "s1"))
         contents = [i for i, e in enumerate(ev) if "content" in e]
         assert len(contents) > 1                                   # 不是一次性整段
         assert text_of(ev) == "经济舱可免费托运一件行李。"
@@ -92,12 +97,12 @@ async def test_client_disconnect_does_not_cut_the_turn(rw):
         w.llm.routes = [R("flight_search_agent")]
         w.llm.script = [tool_call("search_direct_flight", origin="JFK", destination="SEA", date=DATE),
                         say("找到 3 个直飞航班。")]
-        gen = cs.stream_chat("查一下航班", MIA, "d1")
+        gen = cs.stream_chat("查一下航班", RIVER, "d1")
         first = json.loads((await gen.__anext__())[len("data: "):])
         assert first["step"]["key"] == "orchestrator"
         await gen.aclose()                                         # 模拟浏览器关闭
         await asyncio.gather(*list(cs._background_tasks))
-        state = await w.graph.aget_state(make_config(MIA, "d1"))
+        state = await w.graph.aget_state(make_config(RIVER, "d1"))
         assert state.next == ()
         last = state.values["messages"][-1]
         assert isinstance(last, AIMsg) and last.content == "找到 3 个直飞航班。"
@@ -114,7 +119,7 @@ async def test_error_is_reported_and_stream_closes(rw, monkeypatch):
     async with World() as w:
         cs.graph, cs.memory = w.graph, None
         monkeypatch.setattr(cs, "stream_turn", boom)
-        ev = await collect(cs.stream_chat("你好", MIA, "e1"))
+        ev = await collect(cs.stream_chat("你好", RIVER, "e1"))
         assert any("error" in e for e in ev)
         assert ev[-1] == {"done": True}
 
@@ -125,7 +130,7 @@ class FakeCache:
 
     async def get_cache(self, query, user_id):
         if "到账" in query:
-            return {"answer": "退款将在 5 至 7 个工作日内原路退回。", "matched_question": "退款多久能到账？",
+            return {"answer": "退款将在 3 至 6 个工作日内原路退回。", "matched_question": "退款多久能到账？",
                     "level": "L1_SEMANTIC", "similarity": 0.95}
         return None
 
@@ -139,15 +144,15 @@ async def test_cache_hit_is_recorded_in_history(rw, monkeypatch):
     async with World() as w:
         cs.graph, cs.memory = w.graph, None
         monkeypatch.setattr(cs, "semantic_cache", FakeCache())
-        ev = await collect(cs.stream_chat("退款多久能到账", MIA, "c1"))
+        ev = await collect(cs.stream_chat("退款多久能到账", RIVER, "c1"))
         assert meta_of(ev)["cache"] == "L1_SEMANTIC"
-        assert text_of(ev) == "退款将在 5 至 7 个工作日内原路退回。"
+        assert text_of(ev) == "退款将在 3 至 6 个工作日内原路退回。"
         w.llm.routes = [R("cancel_refund_agent")]
         w.llm.script = [say("好的，请提供订单号。")]
-        await collect(cs.stream_chat("那帮我退一张票", MIA, "c1"))
+        await collect(cs.stream_chat("那帮我退一张票", RIVER, "c1"))
         seen = w.llm.agent_inputs[-1]                       # Agent 这一轮看到的消息里有上一轮的缓存问答
-        assert any(isinstance(m, AIMsg) and "5 至 7 个工作日" in m.content for m in seen)
-        assert (await w.graph.aget_state(make_config(MIA, "c1"))).next == ()   # 补写后没有挂起的步骤
+        assert any(isinstance(m, AIMsg) and "3 至 6 个工作日" in m.content for m in seen)
+        assert (await w.graph.aget_state(make_config(RIVER, "c1"))).next == ()   # 补写后没有挂起的步骤
 
 
 @pytest.mark.asyncio
@@ -196,14 +201,14 @@ async def test_default_cache_exact_hit_and_near_match_falls_back_to_agent(monkey
     monkeypatch.setattr(cs, "graph", AgentGraphManager(tools={}, llm=llm, local_tools={}).build_graph())
     monkeypatch.setattr(cs, "memory", None)
     monkeypatch.setattr(cs, "semantic_cache", cache)
-    exact = await collect(cs.stream_chat(question, MIA, "exact-only"))
+    exact = await collect(cs.stream_chat(question, RIVER, "exact-only"))
     assert meta_of(exact)["cache"] == "L1_EXACT"
     assert meta_of(exact)["route"] == ["semantic_cache"]
     assert text_of(exact) == answer
 
     llm.routes = [R("policy_agent")]
     llm.script = [say("政策专员查证后的答复")]
-    similar = await collect(cs.stream_chat(near_match, MIA, "exact-only"))
+    similar = await collect(cs.stream_chat(near_match, RIVER, "exact-only"))
     assert meta_of(similar)["cache"] is None
     assert meta_of(similar)["route"] == ["orchestrator", "policy_agent"]
     assert text_of(similar) == "政策专员查证后的答复"
@@ -244,15 +249,15 @@ async def test_background_extraction_every_three_turns(rw, monkeypatch):
         w.llm.routes = [R("policy_agent")] * 4
         w.llm.script = [say(f"回复{i}") for i in range(4)]
         for i in range(4):
-            await collect(cs.stream_chat(f"问题{i}", MIA, "m1"))
+            await collect(cs.stream_chat(f"问题{i}", RIVER, "m1"))
             await asyncio.sleep(0)                          # 让后台任务有机会执行
-        assert fm.extracted == [(MIA, "m1")]                # 只在第 3 轮触发了一次
+        assert fm.extracted == [(RIVER, "m1")]                # 只在第 3 轮触发了一次
         cs.memory = None
 
 
 def gated_stream_turn(calls: list, gate):
     """替身 stream_turn：记录被调用的问题，推出第一个事件后停在 gate 上，模拟一轮还没跑完的对话。"""
-    async def fake(graph, user_id, session_id, query, confirm=None, memory_context="", callbacks=None):
+    async def fake(graph, user_id, session_id, query, confirm=None, operation_id=None, memory_context="", callbacks=None):
         calls.append((session_id, query))
         yield {"type": "node", "key": "orchestrator"}
         await gate.wait()
@@ -272,14 +277,14 @@ async def test_same_session_requests_are_not_run_concurrently(rw, monkeypatch):
         cs.graph, cs.memory = w.graph, None
         monkeypatch.setattr(cs, "stream_turn", gated_stream_turn(calls, gate))
 
-        first = asyncio.create_task(collect(cs.stream_chat("A", MIA, "lock1")))
+        first = asyncio.create_task(collect(cs.stream_chat("A", RIVER, "lock1")))
         await asyncio.sleep(0.05)                                   # 第一个请求拿到锁，停在 gate 上
-        busy = await collect(cs.stream_chat("B", MIA, "lock1"))     # 同一会话：立即被拒
+        busy = await collect(cs.stream_chat("B", RIVER, "lock1"))     # 同一会话：立即被拒
         assert busy[0] == {"error": cs.BUSY_MESSAGE}
         assert meta_of(busy)["busy"] is True and busy[-1] == {"done": True}
 
-        other_session = asyncio.create_task(collect(cs.stream_chat("C", MIA, "lock2")))
-        other_user = asyncio.create_task(collect(cs.stream_chat("D", "lucas_wilson_8118", "lock1")))
+        other_session = asyncio.create_task(collect(cs.stream_chat("C", RIVER, "lock2")))
+        other_user = asyncio.create_task(collect(cs.stream_chat("D", "sky", "lock1")))
         await asyncio.sleep(0.05)
         assert sorted(q for _, q in calls) == ["A", "C", "D"]       # B 没有进图；C、D 并行进图
 
@@ -288,7 +293,7 @@ async def test_same_session_requests_are_not_run_concurrently(rw, monkeypatch):
             assert text_of(await t) == "好的"
         await asyncio.gather(*list(cs._background_tasks))
 
-        again = await collect(cs.stream_chat("E", MIA, "lock1"))    # 第一轮结束后锁已释放
+        again = await collect(cs.stream_chat("E", RIVER, "lock1"))    # 第一轮结束后锁已释放
         assert text_of(again) == "好的" and "error" not in again[0]
 
 
@@ -304,20 +309,20 @@ async def test_lock_is_held_until_turn_finishes_after_disconnect(rw, monkeypatch
         cs.graph, cs.memory = w.graph, None
         monkeypatch.setattr(cs, "stream_turn", gated_stream_turn(calls, gate))
 
-        gen = cs.stream_chat("A", MIA, "lock3")
+        gen = cs.stream_chat("A", RIVER, "lock3")
         await gen.__anext__()
         await gen.aclose()                                          # 模拟浏览器关闭
-        busy = await collect(cs.stream_chat("B", MIA, "lock3"))
+        busy = await collect(cs.stream_chat("B", RIVER, "lock3"))
         assert busy[0] == {"error": cs.BUSY_MESSAGE}                # 图还在后台跑，锁没有被提前释放
 
         gate.set()
         await asyncio.gather(*list(cs._background_tasks))
-        ok = await collect(cs.stream_chat("C", MIA, "lock3"))
+        ok = await collect(cs.stream_chat("C", RIVER, "lock3"))
         assert text_of(ok) == "好的"
         del gen
         await asyncio.sleep(0)
         gc.collect()
-        assert f"{MIA}:lock3" not in cs._session_locks              # 没人持有时锁对象被回收
+        assert f"{RIVER}:lock3" not in cs._session_locks              # 没人持有时锁对象被回收
 
 
 @pytest.mark.asyncio

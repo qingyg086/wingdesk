@@ -78,7 +78,7 @@ def test_invalid_reranker_response_is_rejected(monkeypatch, indices):
 def test_native_index_version_survives_creation_and_reopen(monkeypatch):
     """Exercise the server schema: create_collection(description=...) alone was ignored."""
     import uuid
-    rows = [dict(hit(), id='checked', text='托运行李每件超额收费50美元', source='core/checked.md'),
+    rows = [dict(hit(), id='checked', text='托运行李每件超额收费35美元', source='core/checked.md'),
             dict(hit(), id='carry', text='随身行李可以放在座位下方', source='extended/carry.md')]
     for row in rows:
         row.pop('score')
@@ -123,9 +123,9 @@ def _recording_tool(queries):
     return query_vector_db
 
 
-def _policy_agent(llm, queries, mode='product'):
+def _policy_agent(llm, queries):
     from agents.specialists import build_specialists
-    return build_specialists({}, llm, mode=mode, local_tools={'query_vector_db': _recording_tool(queries)})['policy_agent']
+    return build_specialists({}, llm, local_tools={'query_vector_db': _recording_tool(queries)})['policy_agent']
 
 
 @pytest.mark.asyncio
@@ -159,15 +159,6 @@ async def test_clarification_keeps_multiple_turns_and_new_topic_resets():
         messages = result['messages']
     assert queries == ['行李能带几件？', '行李能带几件？\n补充：托运的',
                        '行李能带几件？\n补充：托运的\n补充：普通会员经济舱', '签证多少钱？']
-
-
-@pytest.mark.asyncio
-async def test_eval_mode_is_unchanged():
-    from langchain_core.messages import HumanMessage
-    from fake_llm import ScriptedLLM, say
-    llm, queries = ScriptedLLM(script=[say('政策中没有相关规定。')]), []
-    await _policy_agent(llm, queries, mode='eval').ainvoke({'messages': [HumanMessage('行李能带几件？')]})
-    assert queries == []
 
 
 def test_answer_checks_flag_made_up_citations_and_unsupported_claims():

@@ -1,13 +1,13 @@
 """
-把 τ-bench airline 数据（data/airline/*.json）导入 MySQL 的 airline 库。
+把 WingDesk 数据（data/airline/*.json）导入 MySQL 的 wingdesk 库。
 
 用法（在项目根目录）：
-    python agent/database/import_airline.py                      # 导入正式库 airline
-    python agent/database/import_airline.py --database airline_test   # 导入测试库（pytest 会自动调用）
+    python agent/database/import_airline.py                      # 初始化空库 wingdesk
+    python agent/database/import_airline.py --database wingdesk_test   # 导入测试库（pytest 会自动调用）
 
-- 可重复执行：先执行 airline_schema.sql（DROP + CREATE），再全量导入。
+- 仅测试库可重复初始化。
 - 整个导入在一个事务里完成：中途出错会回滚，不会留下"导了一半"的数据。
-- 导入后自动核对行数，与 τ-bench 原始 JSON 对不上就以非 0 退出码结束。
+- 导入后自动核对行数，与 原始 JSON 对不上就以非 0 退出码结束。
 - 连接信息读 agent/.env 里的 MYSQL_HOST / MYSQL_PORT / MYSQL_USER / MYSQL_PASSWORD。
 """
 
@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import time
+from datetime import date, timedelta
 from pathlib import Path
 
 import pymysql
@@ -23,19 +24,21 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[2]          # 项目根目录
 DATA = ROOT / "data" / "airline"
 SCHEMA = Path(__file__).resolve().parent / "airline_schema.sql"
-DB_NAME = "airline"
+DB_NAME = "wingdesk"
 BATCH = 1000
-ADDRESS_KEYS = ["address1", "address2", "city", "country", "state", "zip"]   # 原版 JSON 的字段顺序
+ADDRESS_KEYS = ["address1", "address2", "city", "country", "state", "zip"]   # 导入 JSON 的字段顺序
 
 load_dotenv(ROOT / "agent" / ".env")
 
 
 def connect():
     return pymysql.connect(
+        unix_socket=os.getenv("MYSQL_UNIX_SOCKET"),
         host=os.getenv("MYSQL_HOST", "localhost"),
         port=int(os.getenv("MYSQL_PORT", "3306")),
         user=os.getenv("MYSQL_USER", "root"),
         password=os.getenv("MYSQL_PASSWORD", ""),
+        connect_timeout=5, read_timeout=30, write_timeout=30,
         charset="utf8mb4",
         autocommit=False,
     )
@@ -43,20 +46,34 @@ def connect():
 
 def run_schema(cur, database=DB_NAME):
     """执行建表脚本。去掉 -- 注释行后按分号拆成单条语句（脚本里的字符串不含分号）。
-    database 不是 airline 时，把脚本里的库名替换掉（测试库用）。"""
+    database 不是 wingdesk 时，把脚本里的库名替换掉（测试库用）。"""
+    import re
+    if not re.fullmatch(r"[a-zA-Z0-9_]{1,64}", database):
+        raise ValueError("Invalid database name")
     lines = [ln for ln in SCHEMA.read_text(encoding="utf-8").splitlines()
              if not ln.lstrip().startswith("--")]
     sql = "\n".join(lines)
     if database != DB_NAME:
         sql = (sql.replace(f"CREATE DATABASE IF NOT EXISTS {DB_NAME} ", f"CREATE DATABASE IF NOT EXISTS {database} ")
                   .replace(f"USE {DB_NAME};", f"USE {database};"))
+    if database in {"wingdesk_test", "wingdesk_demo_test"}:
+        # Keep destructive setup out of both the production schema and regular imports.
+        cur.execute(f"CREATE DATABASE IF NOT EXISTS {database} DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin")
+        for table in ("auth_sessions", "auth_accounts", "auth_attempts", "write_operations",
+                      "payment_history", "reservation_passengers", "reservation_flights", "reservations",
+                      "flight_instances", "flights", "airports", "saved_passengers", "payment_methods", "users"):
+            cur.execute(f"DROP TABLE IF EXISTS {database}.{table}")
+    else:
+        cur.execute("SELECT 1 FROM information_schema.tables WHERE table_schema=%s LIMIT 1", (database,))
+        if cur.fetchone():
+            raise RuntimeError("初始化需要空库，拒绝覆盖现有数据。")
     for stmt in sql.split(";"):
         if stmt.strip():
             cur.execute(stmt)
 
 
 def dt(s):
-    """'2024-05-02T03:10:19' -> '2024-05-02 03:10:19'；None 原样返回。"""
+    """'2026-04-02T03:10:19' -> '2026-04-02 03:10:19'；None 原样返回。"""
     return s.replace("T", " ") if s else None
 
 
@@ -67,12 +84,27 @@ def insert(cur, table, cols, rows):
     return len(rows)
 
 
+def schedule():
+    """Materialize a small deterministic schedule from our route templates."""
+    flights = json.loads((DATA / "flights.json").read_text(encoding="utf-8"))
+    for flight in flights.values():
+        fare = flight["base_fare"]
+        flight["dates"] = {
+            (date(2026, 4, 15) + timedelta(days=i)).isoformat(): {
+                "status": "available",
+                "available_seats": {"basic_economy": 26, "economy": 48, "business": 8},
+                "prices": {"basic_economy": fare, "economy": fare + 40, "business": fare + 210},
+            } for i in range(16)
+        }
+    return flights
+
+
 def build_rows(users, flights, reservations, airports):
     r = {k: [] for k in ["users", "payment_methods", "saved_passengers", "airports", "flights",
                          "flight_instances", "reservations", "reservation_flights",
                          "reservation_passengers", "payment_history"]}
 
-    codes = [c for c in airports if not c.startswith("_")]     # airports_zh.json 的顺序 = τ-bench 原版顺序
+    codes = [c for c in airports if not c.startswith("_")]
     for seq, code in enumerate(codes):
         a = airports[code]
         r["airports"].append((code, seq, a["city"], a["city_zh"], a["name_en"], a["name_zh"]))
@@ -152,12 +184,16 @@ ZH_CHECKS = {
 
 
 def import_all(database=DB_NAME, verbose=True):
-    """导入并核对，返回是否全部通过。pytest 里用 import_all("airline_test", verbose=False)。"""
+    """导入并核对，返回是否全部通过。pytest 里用 import_all("wingdesk_test", verbose=False)。"""
     out = print if verbose else (lambda *a, **k: None)
     t0 = time.time()
     load = lambda name: json.loads((DATA / name).read_text(encoding="utf-8"))
-    users, flights = load("users.json"), load("flights.json")
+    users, flights = load("users.json"), schedule()
     reservations, airports = load("reservations.json"), load("airports_zh.json")
+    for order in reservations.values():
+        for leg in order["flights"]:
+            seats = flights[leg["flight_number"]]["dates"][leg["date"]]["available_seats"]
+            seats[order["cabin"]] -= len(order["passengers"])
     rows = build_rows(users, flights, reservations, airports)
 
     env_db = os.getenv("MYSQL_DATABASE")
@@ -208,7 +244,7 @@ def import_all(database=DB_NAME, verbose=True):
 def main():
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--database", default=DB_NAME, help="目标库名，默认 airline；测试用 airline_test")
+    ap.add_argument("--database", default=DB_NAME, help="目标库名，默认 wingdesk；测试用 wingdesk_test")
     args = ap.parse_args()
     sys.exit(0 if import_all(args.database) else 1)
 

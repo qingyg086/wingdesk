@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 from core import observability as obs
 from core.mcp.mcp_manager import _SessionProxy
 from test_chat_service import collect, meta_of, text_of
-from test_graph import MIA, R, World, say
+from test_graph import RIVER, R, World, say
 
 
 class Capture(logging.Handler):
@@ -47,7 +47,7 @@ async def test_one_trace_covers_sse_route_model_and_completion_without_content(r
         world.llm.routes = [R("policy_agent")]
         world.llm.script = [say("仅测试正文 secret-answer")]
         trace_id = uuid4().hex
-        sse = await collect(cs.stream_chat("private-question", MIA, "trace-model", trace_id=trace_id))
+        sse = await collect(cs.stream_chat("private-question", RIVER, "trace-model", trace_id=trace_id))
         assert text_of(sse) == "仅测试正文 secret-answer"
         assert meta_of(sse)["trace_id"] == trace_id
         assert meta_of(sse)["timing"]["route_ms"] is not None
@@ -58,7 +58,7 @@ async def test_one_trace_covers_sse_route_model_and_completion_without_content(r
         route_log = next(r for r in rows if r["event"] == "route.selected")
         assert abs(meta_of(sse)["timing"]["route_ms"] - route_log["duration_ms"]) < 500
         joined = json.dumps(rows)
-        assert "private-question" not in joined and "secret-answer" not in joined and MIA not in joined
+        assert "private-question" not in joined and "secret-answer" not in joined and RIVER not in joined
 
 
 @pytest.mark.asyncio
@@ -70,7 +70,7 @@ async def test_cache_busy_and_disconnect_have_correlated_terminal_logs(rw, event
         cs.graph, cs.memory = world.graph, None
         monkeypatch.setattr(cs, "semantic_cache", FakeCache())
         trace_id = uuid4().hex
-        sse = await collect(cs.stream_chat("退款多久到账", MIA, "trace-cache", trace_id=trace_id))
+        sse = await collect(cs.stream_chat("退款多久到账", RIVER, "trace-cache", trace_id=trace_id))
         assert meta_of(sse)["trace_id"] == trace_id
         assert next(r for r in events if r["trace_id"] == trace_id and r["event"] == "turn.finished")["cache"] == "L1_SEMANTIC"
 
@@ -79,11 +79,11 @@ async def test_cache_busy_and_disconnect_have_correlated_terminal_logs(rw, event
         monkeypatch.setattr(cs, "stream_turn", gated_stream_turn([], gate))
         monkeypatch.setattr(cs, "semantic_cache", type("Miss", (), {"get_cache": staticmethod(
             lambda query, user_id: asyncio.sleep(0, result=None))})())
-        first = cs.stream_chat("A", MIA, "trace-disconnect", trace_id=uuid4().hex)
+        first = cs.stream_chat("A", RIVER, "trace-disconnect", trace_id=uuid4().hex)
         await first.__anext__()
         await first.aclose()
         busy_id = uuid4().hex
-        busy = await collect(cs.stream_chat("B", MIA, "trace-disconnect", trace_id=busy_id))
+        busy = await collect(cs.stream_chat("B", RIVER, "trace-disconnect", trace_id=busy_id))
         assert meta_of(busy)["trace_id"] == busy_id and meta_of(busy)["busy"]
         assert next(r for r in events if r["trace_id"] == busy_id and r["event"] == "turn.finished")["status"] == "busy"
         gate.set()
@@ -148,8 +148,8 @@ async def test_concurrent_sessions_keep_distinct_traces(rw, events, monkeypatch)
         gate = asyncio.Event()
         monkeypatch.setattr(cs, "stream_turn", gated_stream_turn([], gate))
         first_id, second_id = uuid4().hex, uuid4().hex
-        first = asyncio.create_task(collect(cs.stream_chat("A", MIA, "trace-concurrent-a", trace_id=first_id)))
-        second = asyncio.create_task(collect(cs.stream_chat("B", MIA, "trace-concurrent-b", trace_id=second_id)))
+        first = asyncio.create_task(collect(cs.stream_chat("A", RIVER, "trace-concurrent-a", trace_id=first_id)))
+        second = asyncio.create_task(collect(cs.stream_chat("B", RIVER, "trace-concurrent-b", trace_id=second_id)))
         await asyncio.sleep(0.05)
         gate.set()
         first_sse, second_sse = await asyncio.gather(first, second)
@@ -181,6 +181,6 @@ async def test_http_response_exposes_the_same_trace_id_as_its_sse_meta(rw):
         cs.graph, cs.memory = world.graph, None
         world.llm.routes = [R("policy_agent")]
         world.llm.script = [say("已回答")]
-        response = await chat_endpoint(ChatRequest(query="规则是什么", user_id=MIA, session_id="trace-http"))
+        response = await chat_endpoint(ChatRequest(query="规则是什么", session_id="trace-http"), {"user_id": RIVER})
         chunks = [chunk async for chunk in response.body_iterator]
         assert meta_of([json.loads(chunk.removeprefix("data: ")) for chunk in chunks])["trace_id"] == response.headers["x-trace-id"]

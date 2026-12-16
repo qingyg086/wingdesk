@@ -1,6 +1,6 @@
 """
 大模型工厂：所有 Agent 统一从这里拿模型，便于集中配置，也便于测试时替换成假模型。
-模型：专业 Agent 默认 qwen-plus；产品模式路由器默认 qwen-flash（OpenAI 兼容接口）。
+模型：专业 Agent 默认 qwen-plus；路由器默认 qwen-flash（OpenAI 兼容接口）。
 """
 
 import os

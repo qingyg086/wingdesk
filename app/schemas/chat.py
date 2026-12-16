@@ -1,18 +1,20 @@
-from typing import Optional
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
-from pydantic import BaseModel, Field
+
+SESSION_ID_PATTERN = r"^[A-Za-z0-9_-]{1,80}$"
 
 
 class ChatRequest(BaseModel):
-    query: str
-    user_id: Optional[str] = "mia_li_3668"         # 演示账号（前端可切换 mia_li_3668 / lucas_wilson_8118）
-    session_id: Optional[str] = "default_session"
-    # 回应"待确认操作"卡片：前端点【确认】传 true、点【取消】传 false；不传时根据 query 文本判断（"确认""好的"等）
-    confirm: Optional[bool] = Field(default=None)
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(max_length=8000)
+    session_id: str = Field(pattern=SESSION_ID_PATTERN)
+    confirm: StrictBool | None = None
+    operation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
-
-class ChatResponse(BaseModel):
-    status: str
-    reply: str
-    user_id: str
-    session_id: str
+    @model_validator(mode="after")
+    def check_confirmation(self):
+        if self.confirm is not None and self.operation_id is None:
+            raise ValueError("确认操作需要操作编号")
+        if self.confirm is None and not self.query.strip():
+            raise ValueError("请输入消息")
+        return self

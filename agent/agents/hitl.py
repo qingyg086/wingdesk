@@ -17,6 +17,8 @@
 """
 
 import json
+import secrets
+from core.mcp.interceptors import confirmed_operation
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -27,7 +29,6 @@ from backends.base import WRITE_TOOLS
 
 _ENUMS = json.loads((Path(__file__).resolve().parents[2] / "data" / "airline" / "enums_zh.json")
                     .read_text(encoding="utf-8"))
-YES_WORDS = {"yes", "y", "ok", "确认", "确定", "是", "是的", "好", "好的", "同意", "可以", "没问题"}
 
 
 def _zh(category: str, value: Any) -> str:
@@ -66,34 +67,38 @@ def summarize(action: str, a: dict) -> str:
     return f"{action}：{json.dumps(a, ensure_ascii=False)}"
 
 
-def parse_decision(decision: Any) -> tuple[bool, str]:
-    """resume 的值可能是 dict / bool / 字符串，统一成 (是否确认, 用户反馈)。"""
-    if isinstance(decision, dict):
-        return bool(decision.get("approved")), str(decision.get("feedback") or "")
-    if isinstance(decision, bool):
-        return decision, ""
-    text = str(decision or "").strip()
-    return text.lower().rstrip("。.!！") in YES_WORDS, text
-
-
 def with_confirmation(tool: BaseTool) -> BaseTool:
     """返回一个同名、同参数的新工具：先 interrupt 等确认，确认后再调用原工具。"""
     original = tool
 
     async def _run(runtime: Annotated[object | None, InjectedToolArg()] = None, **kwargs):
+        kwargs.pop("user_id", None)
+        kwargs.pop("operation_id", None)
         payload = {
+            "operation_id": secrets.token_hex(16),
             "type": "confirm_action",
             "action": original.name,
             "args": kwargs,
             "summary_zh": summarize(original.name, kwargs),
         }
-        approved, feedback = parse_decision(interrupt(payload))
-        if not approved:
+        # The wrapper runs twice. Only the ID persisted in the original interrupt is valid.
+        decision = interrupt(payload)
+        if not isinstance(decision, dict):
+            return "Error: invalid confirmation", None
+        if decision.get("approved") is not True:
+            feedback = decision.get("feedback")
             msg = "用户未确认该操作，操作没有执行。" + (f"用户的反馈：{feedback}" if feedback else "")
             return msg, None
         # 原工具是 MCP 适配器生成的，签名同样是 (runtime, **arguments)，返回 (content, artifact)。
         # runtime 必须原样传下去：UserIdInjector 要从 runtime.config 里取当前登录用户。
-        return await original.coroutine(runtime=runtime, **kwargs)
+        if (not decision.get("operation_id")
+                or decision.get("action") != original.name or decision.get("args") != kwargs):
+            return "Error: confirmation mismatch", None
+        token = confirmed_operation.set(decision["operation_id"])
+        try:
+            return await original.coroutine(runtime=runtime, **kwargs)
+        finally:
+            confirmed_operation.reset(token)
 
     return StructuredTool(
         name=original.name,

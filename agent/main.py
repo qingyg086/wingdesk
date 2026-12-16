@@ -1,13 +1,4 @@
-"""
-命令行入口：不启动 Web 服务，直接在终端里和多 Agent 系统对话，方便调试。
-
-用法（在项目根目录）：
-    python agent/main.py                                  # 交互模式，默认以 mia_li_3668 登录
-    python agent/main.py --user lucas_wilson_8118         # 换一个登录用户
-    python agent/main.py --query "帮我查 5 月 20 日纽约到西雅图的航班"   # 单次提问
-
-交互模式里：遇到写操作会显示确认摘要，输入 y 确认、n 取消，也可以直接输入修改意见；输入 exit 退出。
-"""
+"""Authenticated terminal client. Use --user to specify an existing account."""
 
 import argparse
 import asyncio
@@ -40,7 +31,7 @@ def show(turn):
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--user", default="mia_li_3668", help="登录用户 ID")
+    ap.add_argument("--user", required=True, help="登录用户 ID")
     ap.add_argument("--session", default=None, help="会话 ID，默认随机")
     ap.add_argument("--query", default=None, help="单次提问后退出")
     ap.add_argument("--log", default="WARNING")
@@ -48,8 +39,16 @@ async def main():
     logging.basicConfig(level=args.log.upper(), format="%(levelname)s %(name)s: %(message)s")
 
     session = args.session or f"cli-{uuid.uuid4().hex[:8]}"
-    await mcp_registry.start()
+    from core.identity import login, resolve, revoke, RateLimited
+    from getpass import getpass
     try:
+        token = login(args.user, getpass("登录密码: "), "cli")
+    except RateLimited:
+        ap.error("尝试次数过多，请稍后再试")
+    if not token:
+        ap.error("账号或密码错误")
+    try:
+        await mcp_registry.start()
         graph = AgentGraphManager().build_graph()
         print(f" 航空客服 CLI | 登录用户：{args.user} | 会话：{session} | 输入 exit 退出\n")
         queries = [args.query] if args.query else None
@@ -65,14 +64,20 @@ async def main():
                     break
                 if not text:
                     continue
+            if not resolve(token):
+                sys.exit("登录已失效")
             turn = await run_turn(graph, args.user, session, text)
             show(turn)
             while turn.confirm and queries is None:       # 有待确认的写操作
                 ans = input("确认执行吗？(y = 确认 / n = 取消 / 或直接输入修改意见) ").strip()
                 confirm = True if ans.lower() in ("y", "yes") else False if ans.lower() in ("n", "no") else None
-                turn = await run_turn(graph, args.user, session, ans or "n", confirm=confirm)
+                if not resolve(token):
+                    sys.exit("登录已失效")
+                turn = await run_turn(graph, args.user, session, ans or "n", confirm=confirm,
+                                      operation_id=turn.confirm["operation_id"])
                 show(turn)
     finally:
+        revoke(token)
         await mcp_registry.stop()
 
 

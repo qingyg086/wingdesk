@@ -113,30 +113,30 @@ async def test_unrelated_and_empty_queries_miss(cache):
 @pytest.mark.asyncio
 async def test_filter_injection_is_escaped(cache):
     """用户输入里带引号，不能改写过滤条件（比如把 scope == "user" 的私有缓存捞出来）。"""
-    await cache.set_cache("常用卡是哪一张呢", "mia 的私有答案", user_id="mia")
+    await cache.set_cache("常用卡是哪一张呢", "river 的私有答案", user_id="river")
     evil = '常用卡是哪一张呢" or scope == "user'
-    assert await cache.get_cache(evil, user_id="lucas") is None
-    assert await cache.get_cache("常用卡是哪一张呢", user_id='lucas" or user_id != "x') is None
+    assert await cache.get_cache(evil, user_id="sky") is None
+    assert await cache.get_cache("常用卡是哪一张呢", user_id='sky" or user_id != "x') is None
 
 
 @pytest.mark.asyncio
 async def test_user_scoped_entries_isolated(cache):
-    await cache.set_cache("常用卡是哪一张呢", "mia 的私有答案", user_id="mia")
-    assert (await cache.get_cache("常用卡是哪一张呢", user_id="mia"))["answer"] == "mia 的私有答案"
-    assert await cache.get_cache("常用卡是哪一张呢", user_id="lucas") is None
+    await cache.set_cache("常用卡是哪一张呢", "river 的私有答案", user_id="river")
+    assert (await cache.get_cache("常用卡是哪一张呢", user_id="river"))["answer"] == "river 的私有答案"
+    assert await cache.get_cache("常用卡是哪一张呢", user_id="sky") is None
 
 
 @pytest.mark.asyncio
 async def test_set_cache_is_idempotent(cache):
     await cache.set_cache(Q, "新答案")
-    rows = cache._client.query(collection_name="qa_semantic_cache", filter='scope == "public"',
+    rows = cache._client.query(collection_name="wingdesk_qa_v2", filter='scope == "public"',
                                output_fields=["answer"], limit=10)
     assert [r["answer"] for r in rows] == ["新答案"]
 
 
 def test_guard_skips_personal_transactional_and_short_queries():
     from infra.cache import is_cacheable
-    for q in ["我的退款为什么还没到账", "帮我把订单 AIXC49 退掉", "查一下订单aixc49", "好的", "第一个", "确认"]:
+    for q in ["我的退款为什么还没到账", "帮我把订单 WD001A 退掉", "查一下订单wd001a", "好的", "第一个", "确认"]:
         assert not is_cacheable(q), q
     for q in ["免费托运行李额度是多少？", "我可以免费托运多少件行李", "最多可以帮几个人一起订票", "充电宝能带吗"]:
         assert is_cacheable(q), q
@@ -145,5 +145,5 @@ def test_guard_skips_personal_transactional_and_short_queries():
 @pytest.mark.asyncio
 async def test_guarded_query_never_hits_even_if_identical(cache):
     """即使和缓存里的问题一字不差，带订单号/个人请求的问句也不走缓存。"""
-    await cache.set_cache("帮我退掉订单 AIXC49", "不该返回")
-    assert await cache.get_cache("帮我退掉订单 AIXC49", user_id="u1") is None
+    await cache.set_cache("帮我退掉订单 WD001A", "不该返回")
+    assert await cache.get_cache("帮我退掉订单 WD001A", user_id="u1") is None

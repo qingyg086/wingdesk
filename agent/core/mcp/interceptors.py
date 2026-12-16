@@ -11,12 +11,15 @@ UserIdInjector：MCP 工具调用拦截器，防越权的第一道防线。
 """
 
 import logging
+from contextvars import ContextVar
+
 from typing import Awaitable, Callable
 
 from langchain_mcp_adapters.interceptors import MCPToolCallRequest, MCPToolCallResult, ToolCallInterceptor
 from mcp.types import CallToolResult, TextContent
 
 log = logging.getLogger(__name__)
+confirmed_operation = ContextVar("confirmed_operation", default=None)
 
 # 需要绑定当前登录用户的工具（MCP Server 端这些工具都有 user_id 参数）
 USER_SCOPED_TOOLS = {
@@ -47,5 +50,5 @@ class UserIdInjector(ToolCallInterceptor):
 
         claimed = request.args.get("user_id")
         if claimed and claimed != user_id:
-            log.warning("模型试图以 user_id=%s 调用 %s，已强制改为当前用户 %s", claimed, request.name, user_id)
+            log.warning("忽略模型在 %s 提供的身份", request.name)
         return await handler(request.override(args={**request.args, "user_id": user_id}))

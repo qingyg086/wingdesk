@@ -27,7 +27,7 @@ from langchain_mcp_adapters.client import MultiServerMCPClient     # noqa: E402
 
 from core.mcp.mcp_manager import MCPToolRegistry                   # noqa: E402
 
-ARGS = {"origin": "JFK", "destination": "SEA", "date": "2024-05-20"}
+ARGS = {"origin": "JFK", "destination": "SEA", "date": "2026-04-20"}
 
 
 async def timed(coro_factory, n):
@@ -63,7 +63,7 @@ async def main(n):
     finally:
         await reg.stop()
 
-    print(f"\nsearch_direct_flight（JFK→SEA 2024-05-20），每种方式调用 {n} 次：")
+    print(f"\nsearch_direct_flight（JFK→SEA 2026-04-20），每种方式调用 {n} 次：")
     report("A：每次调用新建 session", old)
     report("B：全局长连接 session", new)
     print(f"平均延迟降低 {statistics.mean(old) / statistics.mean(new):.1f} 倍")

@@ -6,6 +6,7 @@ export interface Step {
 }
 
 export interface ConfirmPayload {
+  operation_id: string
   type: string
   action: string
   args: Record<string, unknown>
@@ -27,6 +28,7 @@ export interface Message {
     busy?: boolean
     timing?: { cache_ms?: number; route_ms?: number | null; first_token_ms: number | null; total_ms: number }
   }
+  receipt?: string
   confirm?: ConfirmPayload
   confirmState?: ConfirmState
   pending?: boolean
@@ -79,10 +81,27 @@ export function applyEvent(reply: Message, data: Record<string, unknown>) {
   if (data.meta) reply.meta = data.meta as Message['meta']
 }
 
+export function receiptText(id: string, receipt: { operation_id?: string; status?: string; result?: string }): string {
+  if (receipt.operation_id !== id) return '回执编号不匹配，请重新查询。'
+  if (receipt.status === 'rejected') return '业务校验未通过，本次没有写入。'
+  if (receipt.status !== 'committed') return '暂时无法确认办理结果。'
+  let order = ''
+  try { order = JSON.parse(receipt.result ?? '').reservation_id ?? '' } catch { /* Voucher results are plain text. */ }
+  return order ? '已办理，订单号 ' + order : '已办理。'
+}
+
 export function settleConfirmation(reply: Message, complete: boolean, choice?: boolean): ConfirmState {
   if (reply.meta?.busy) return 'waiting'
   if (!complete || reply.error) return 'uncertain'
   return choice === undefined ? 'replied' : choice ? 'approved' : 'rejected'
+}
+
+export function removeSession(sessions: Session[], currentId: string, id: string, create: () => Session) {
+  const remaining = sessions.filter((s) => s.id !== id)
+  if (!remaining.length) remaining.push(create())
+  const next = remaining.find((s) => s.id === currentId)
+    ?? remaining.reduce((a, b) => a.updatedAt >= b.updatedAt ? a : b)
+  return { sessions: remaining, currentId: next.id }
 }
 
 export function restoreSessions(raw: string | null): Session[] {

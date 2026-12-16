@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "description": "人工标注的政策检索与回答边界题集；在首次检索前冻结，32 开发题、16 留出题。不是线上错误率估计。 开发集比较后补全4题的等价证据来源；留出题未变，修订记录见policy_retrieval_label_audit.json。",
+  "description": "WingDesk 业务政策检索与回答边界回归。",
   "queries": [
     {
       "id": "R01",
@@ -53,7 +53,7 @@
           "section": "超出规定怎么办"
         }
       ],
-      "expected_behavior": "每件 50 美元",
+      "expected_behavior": "每件 35 美元",
       "tags": []
     },
     {
@@ -117,7 +117,7 @@
           "section": "价格与保障"
         }
       ],
-      "expected_behavior": "30 美元；健康或天气原因取消可全额退款",
+      "expected_behavior": "18 美元；健康或天气原因取消可全额退款",
       "tags": []
     },
     {
@@ -213,7 +213,7 @@
           "section": "改签与退款时的支付"
         }
       ],
-      "expected_behavior": "5 至 7 个工作日原路退回",
+      "expected_behavior": "3 至 6 个工作日原路退回",
       "tags": []
     },
     {
@@ -231,7 +231,7 @@
           "section": "航班延误"
         }
       ],
-      "expected_behavior": "50 美元×乘客人数的旅行代金券",
+      "expected_behavior": "60 美元×乘客人数的旅行代金券",
       "tags": [
         "delay_vs_cancellation"
       ]
@@ -251,7 +251,7 @@
           "section": "航班被取消"
         }
       ],
-      "expected_behavior": "100 美元×乘客人数的旅行代金券",
+      "expected_behavior": "120 美元×乘客人数的旅行代金券",
       "tags": [
         "delay_vs_cancellation"
       ]
@@ -289,7 +289,7 @@
           "section": "使用限制"
         }
       ],
-      "expected_behavior": "最多 3 张礼品卡、1 张代金券",
+      "expected_behavior": "最多 2 张礼品卡、1 张代金券",
       "tags": []
     },
     {

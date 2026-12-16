@@ -94,8 +94,8 @@ def main():
     try:
         name = build_index(db, rows, fingerprint)
         print(f"[OK] {name}: {len(rows)} 条，语料 {fingerprint}")
-        if args.invalidate_cache and db.has_collection("qa_semantic_cache"):
-            db.drop_collection("qa_semantic_cache")
+        if args.invalidate_cache and db.has_collection("wingdesk_qa_v2"):
+            db.drop_collection("wingdesk_qa_v2")
             print("已清空旧问答缓存，请更新预置答案后重新预热")
         retriever = PolicyRetriever(db, name)
         for query in SAMPLE_QUERIES:

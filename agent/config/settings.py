@@ -39,7 +39,7 @@ class Settings(BaseSettings):
 
     # LangGraph conversation state and pending write confirmations (web service)
     checkpoint_db_path: Path = Field(
-        default=Path("data/runtime/checkpoints.sqlite3"), alias="CHECKPOINT_DB_PATH"
+        default=Path("data/runtime/wingdesk.sqlite3"), alias="CHECKPOINT_DB_PATH"
     )
     
     # Milvus (long-term memory)

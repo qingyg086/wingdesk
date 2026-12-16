@@ -11,12 +11,9 @@
 3. 防越权（第二道防线）：涉及用户数据的工具都带 user_id 参数，这个参数由后端拦截器
    UserIdInjector 根据当前登录用户强制注入，模型看不到也改不了；涉及订单的工具还会检查
    订单是否属于该用户。不属于时返回和"订单不存在"完全相同的错误，不泄露订单是否存在。
-4. 工具名、参数名、英文描述与 τ-bench 原版一致（search_onestop_flight 原版描述写成了
-   "Search direct flights"，是原版的笔误，这里改正）。
 """
 
 import functools
-import json
 import logging
 import sys
 import time
@@ -30,7 +27,6 @@ from pydantic import BaseModel, Field
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))          # agent/
 from backends.base import safe_calculate                                # noqa: E402
 from backends.mysql_backend import MySQLBackend                         # noqa: E402
-from core.policy_rules import validate_booking, validate_baggage_update  # noqa: E402
 from core.observability import event  # noqa: E402
 
 logging.basicConfig(stream=sys.stderr, level=logging.INFO,
@@ -39,11 +35,6 @@ log = logging.getLogger("airline-mcp")
 
 mcp = FastMCP("AirlineMCPServer")
 _backend: MySQLBackend | None = None
-# 订单号 → 最近一次成功改签后的舱位。MySQLBackend 照搬了原版"改航班不更新订单 cabin 字段"的特性（NOTE 4），
-# 行李校验要用新舱位算免费额度。存在进程内存里：Server 重启后丢失，此时退回用订单上的舱位（偏保守）。
-_cabin_after_change: dict[str, str] = {}
-
-
 def backend() -> MySQLBackend:
     global _backend
     if _backend is None:
@@ -74,20 +65,20 @@ async def owns(reservation_id: str, user_id: str) -> bool:
     return await run(backend().get_reservation_owner, reservation_id) == user_id
 
 
-# ------------------------------------------------------------------ 参数类型（与 τ-bench 的 JSON Schema 对应）
+# ------------------------------------------------------------------ 参数类型
 Cabin = Literal["basic_economy", "economy", "business"]
 Number = Union[int, float]          # 用 int|float 而不是 float：传 100 时保持整数 100，否则会变成 100.0
 UserId = Annotated[str, Field(description="当前登录用户的 ID。由系统根据登录态自动注入，调用时无需也无法指定。")]
-ResId = Annotated[str, Field(description="The reservation ID, such as 'ZFA04Y'.")]
-PayId = Annotated[str, Field(description="The payment id stored in user profile, such as 'credit_card_7815826', "
-                                         "'gift_card_7815826', 'certificate_7815826'.")]
+ResId = Annotated[str, Field(description="The reservation ID, such as 'WD001A'.")]
+PayId = Annotated[str, Field(description="The payment id stored in user profile, such as 'credit_card_river', "
+                                         "'gift_card_river', 'certificate_river'.")]
 Airport = Annotated[str, Field(description="The airport in three letters, such as 'JFK'.")]
-Date = Annotated[str, Field(description="The date of the flight in the format 'YYYY-MM-DD', such as '2024-05-01'.")]
+Date = Annotated[str, Field(description="The date of the flight in the format 'YYYY-MM-DD', such as '2026-04-01'.")]
 
 
 class FlightRef(BaseModel):
-    flight_number: str = Field(description="Flight number, such as 'HAT001'.")
-    date: str = Field(description="The date for the flight in the format 'YYYY-MM-DD', such as '2024-05-01'.")
+    flight_number: str = Field(description="Flight number, such as 'WD101'.")
+    date: str = Field(description="The date for the flight in the format 'YYYY-MM-DD', such as '2026-04-01'.")
 
 
 class PassengerInfo(BaseModel):
@@ -97,8 +88,8 @@ class PassengerInfo(BaseModel):
 
 
 class PaymentItem(BaseModel):
-    payment_id: str = Field(description="The payment id stored in user profile, such as 'credit_card_7815826', "
-                                        "'gift_card_7815826', 'certificate_7815826'.")
+    payment_id: str = Field(description="The payment id stored in user profile, such as 'credit_card_river', "
+                                        "'gift_card_river', 'certificate_river'.")
     amount: Number = Field(description="The amount to be paid.")
 
 
@@ -114,11 +105,11 @@ async def get_user_details(user_id: UserId) -> str:
 
 
 @mcp.tool()
-async def get_reservation_details(reservation_id: Annotated[str, Field(description="The reservation id, such as '8JX2WO'.")],
+async def get_reservation_details(reservation_id: Annotated[str, Field(description="The reservation id, such as 'WD001A'.")],
                                   user_id: UserId) -> str:
     """Get the details of a reservation."""
     if not await owns(reservation_id, user_id):
-        return "Error: user not found"           # 与原版"订单不存在"的返回完全相同
+        return "Error: user not found"
     return await run(backend().get_reservation_details, reservation_id)
 
 
@@ -140,6 +131,13 @@ async def search_onestop_flight(origin: Airport, destination: Airport, date: Dat
     return await run(backend().search_onestop_flight, origin, destination, date)
 
 
+async def write(action: str, user_id: str, **params):
+    # Only the trusted confirmation wrapper supplies request metadata.
+    meta = mcp.get_context().request_context.meta
+    operation_id = getattr(meta, "operation_id", None)
+    return await run(backend().execute_write, user_id, operation_id, action, **params)
+
+
 # ================================================================== 写工具（Agent 侧在执行前会经过人工确认）
 @mcp.tool()
 async def book_reservation(
@@ -156,18 +154,17 @@ async def book_reservation(
     insurance: Literal["yes", "no"],
 ) -> str:
     """Book a reservation."""
-    user_result = await run(backend().get_user_details, user_id)
-    if user_result.startswith("Error"):
-        return user_result
-    error = validate_booking(json.loads(user_result), {
-        "cabin": cabin, "passengers": passengers, "payment_methods": dump(payment_methods),
-        "total_baggages": total_baggages, "nonfree_baggages": nonfree_baggages,
-    })
-    if error:
-        return error
-    return await run(backend().book_reservation, user_id, origin, destination, flight_type, cabin,
-                     dump(flights), dump(passengers), dump(payment_methods), total_baggages,
-                     nonfree_baggages, insurance)
+    return await write("book_reservation", user_id,
+                       origin=origin,
+                       destination=destination,
+                       flight_type=flight_type,
+                       cabin=cabin,
+                       flights=dump(flights),
+                       passengers=dump(passengers),
+                       payment_methods=dump(payment_methods),
+                       total_baggages=total_baggages,
+                       nonfree_baggages=nonfree_baggages,
+                       insurance=insurance)
 
 
 @mcp.tool()
@@ -181,12 +178,11 @@ async def update_reservation_flights(
     user_id: UserId,
 ) -> str:
     """Update the flight information of a reservation."""
-    if not await owns(reservation_id, user_id):
-        return "Error: reservation not found"
-    result = await run(backend().update_reservation_flights, reservation_id, cabin, dump(flights), payment_id)
-    if not result.startswith("Error"):
-        _cabin_after_change[reservation_id] = cabin
-    return result
+    return await write("update_reservation_flights", user_id,
+                       reservation_id=reservation_id,
+                       cabin=cabin,
+                       flights=dump(flights),
+                       payment_id=payment_id)
 
 
 @mcp.tool()
@@ -196,9 +192,9 @@ async def update_reservation_passengers(
     user_id: UserId,
 ) -> str:
     """Update the passenger information of a reservation."""
-    if not await owns(reservation_id, user_id):
-        return "Error: reservation not found"
-    return await run(backend().update_reservation_passengers, reservation_id, dump(passengers))
+    return await write("update_reservation_passengers", user_id,
+                       reservation_id=reservation_id,
+                       passengers=dump(passengers))
 
 
 @mcp.tool()
@@ -210,34 +206,26 @@ async def update_reservation_baggages(
     user_id: UserId,
 ) -> str:
     """Update the baggage information of a reservation."""
-    if not await owns(reservation_id, user_id):
-        return "Error: reservation not found"
-    user_result, reservation_result = await run(backend().get_user_details, user_id), await run(
-        backend().get_reservation_details, reservation_id)
-    if user_result.startswith("Error") or reservation_result.startswith("Error"):
-        return "Error: user or reservation not found"
-    error = validate_baggage_update(json.loads(user_result), json.loads(reservation_result), {
-        "total_baggages": total_baggages, "nonfree_baggages": nonfree_baggages,
-    }, cabin=_cabin_after_change.get(reservation_id))
-    if error:
-        return error
-    return await run(backend().update_reservation_baggages, reservation_id, total_baggages,
-                     nonfree_baggages, payment_id)
+    return await write("update_reservation_baggages", user_id,
+                       reservation_id=reservation_id,
+                       total_baggages=total_baggages,
+                       nonfree_baggages=nonfree_baggages,
+                       payment_id=payment_id)
 
 
 @mcp.tool()
 async def cancel_reservation(reservation_id: ResId, user_id: UserId) -> str:
     """Cancel the whole reservation."""
-    if not await owns(reservation_id, user_id):
-        return "Error: reservation not found"
-    return await run(backend().cancel_reservation, reservation_id)
+    return await write("cancel_reservation", user_id,
+                       reservation_id=reservation_id)
 
 
 @mcp.tool()
 async def send_certificate(user_id: UserId,
                            amount: Annotated[Number, Field(description="Certificate amount to send.")]) -> str:
     """Send a certificate to a user. Be careful!"""
-    return await run(backend().send_certificate, user_id, amount)
+    return await write("send_certificate", user_id,
+                       amount=amount)
 
 
 # ================================================================== 不访问数据库的工具

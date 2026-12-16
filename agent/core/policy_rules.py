@@ -12,7 +12,7 @@ FREE_BAGS = {
     "silver": {"basic_economy": 1, "economy": 2, "business": 3},
     "gold": {"basic_economy": 2, "economy": 3, "business": 3},
 }
-PAYMENT_LIMITS = {"certificate": 1, "credit_card": 1, "gift_card": 3}
+PAYMENT_LIMITS = {"certificate": 1, "credit_card": 1, "gift_card": 2}
 
 
 def expected_nonfree(total: int, membership: str, cabin: str, passengers: int) -> int:
@@ -26,8 +26,12 @@ def validate_booking(user: dict, args: dict) -> str | None:
         return "Error: user not found; booking was not executed"
     profile = user.get("payment_methods", {})
     counts = Counter()
+    seen = set()
     for payment in args.get("payment_methods", []):
         pid = payment.get("payment_id")
+        if pid in seen or payment.get("amount", 0) <= 0:
+            return "Error: invalid or duplicate payment"
+        seen.add(pid)
         method = profile.get(pid)
         if not method:
             return f"Error: payment method {pid} is not in the user's profile; booking was not executed"

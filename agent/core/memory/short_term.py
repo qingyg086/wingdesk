@@ -119,12 +119,12 @@ class ShortTermMemory:
             return 0
 
     async def clear(self, user_id: str, session_id: str) -> None:
-        if not self._available:
-            return
-        try:
-            await self._client.delete(self._key(user_id, session_id), self._key(user_id, session_id) + ":turns")
-        except Exception as exc:
-            logger.error("ShortTermMemory.clear failed: %s", exc)
+        """Delete both keys atomically. An outage must never look like a successful erasure."""
+        if self._client is None:
+            raise RuntimeError("Short-term memory is not initialized")
+        # Even after a failed startup ping the client may now be able to reconnect.
+        key = self._key(user_id, session_id)
+        await self._client.delete(key, key + ":turns")
 
     @property
     def available(self) -> bool:
@@ -132,4 +132,4 @@ class ShortTermMemory:
 
     @staticmethod
     def _key(user_id: str, session_id: str) -> str:
-        return f"memory:short:{user_id}:{session_id}"
+        return f"wingdesk:v2:short:{user_id}:{session_id}"

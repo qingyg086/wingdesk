@@ -9,7 +9,7 @@ L1 政策问答缓存：默认只对完全相同的预置问法直接回复，�
 注意：Milvus 用 COSINE 度量时，返回结果里叫 "distance" 的字段**其实是余弦相似度**（越大越像，最大 1.0），
 不是距离（越小越像）。如果按距离来比较（distance 小于阈值才命中），语义匹配会永远不命中。
 所以这里是 `similarity >= 阈值` 才命中。当前默认阈值来自历史开发集实验；
-独立留出集验证见 eval/SEMANTIC_CACHE_HOLDOUT.md；语义模式尚未通过该验证，因此默认关闭。
+独立留出集验证见 eval/README.md；语义模式尚未通过该验证，因此默认关闭。
 
 安全原则：缓存里只放"答案对所有人都一样"的政策问答；任何依赖个人数据、或需要办理业务的问题都不应命中。
 所以阈值要宁高勿低——误命中（把"帮我退票"当成"退票规则是什么"回答）比漏命中（多花一次大模型调用）代价大得多。
@@ -24,7 +24,7 @@ from typing import Any
 
 from dotenv import dotenv_values
 
-COLLECTION_NAME = "qa_semantic_cache"
+COLLECTION_NAME = "wingdesk_qa_v2"
 MODE_ENV = "SEMANTIC_CACHE_MODE"
 MODES = ("exact", "semantic")
 ENV_FILE = Path(__file__).resolve().parents[2] / "agent" / ".env"
@@ -40,7 +40,7 @@ def _setting(name: str, default: str) -> str:
 
 # v2 + 0.66 来自历史开发集实验；该实验用 document 角色生成向量，而线上使用 query 角色。
 # 按线上调用方式重算和独立留出集验证后，这个默认值尚未达到安全的误命中要求。
-# 见 eval/SEMANTIC_CACHE_HOLDOUT.md；换模型需重新预热缓存并重新验证。
+# 见 eval/README.md；换模型需重新预热缓存并重新验证。
 EMBEDDING_MODEL = _setting("SEMANTIC_CACHE_MODEL", "text-embedding-v2")
 EMBEDDING_DIMS = {"text-embedding-v2": 1536, "text-embedding-v3": 1024, "text-embedding-v4": 1024}
 # 相似度阈值（COSINE，越大越严格）；保留历史默认值供现有配置复现。
@@ -49,7 +49,7 @@ SIMILARITY_THRESHOLD = float(_setting("SEMANTIC_CACHE_THRESHOLD", "0.66"))
 # 规则前置过滤：缓存只回答"对所有人都一样"的通用政策问题。下面这些说明用户在问自己的数据、或者要办业务，
 # 一律不查缓存、直接交给 Agent：
 #   "我的…""帮我…""给我…""替我…"   → 查个人数据 / 办理业务
-#   6 位大写字母数字（如 AIXC49）      → 带了订单号
+#   6 位大写字母数字（如 WD001A）      → 带了订单号
 #   归一化后少于 4 个字                 → "好的""确认""第一个"这类对话中的短句，脱离上下文没有意义
 _PERSONAL = re.compile(r"我的|帮我|给我|替我|为我")
 _ORDER_ID = re.compile(r"(?<![a-z0-9])(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{6}(?![a-z0-9])")

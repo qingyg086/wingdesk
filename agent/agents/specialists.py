@@ -8,14 +8,10 @@
 - 政策按需注入：每个 Agent 的提示词只放和它相关的政策章节（来自 data/airline/policy/core），
   上下文更短，模型更不容易被无关条款干扰。
 - reservation_agent 也拿到 send_certificate。
-  原因：政策规定"航班延误、用户改签后，可按乘客数发 50 美元/人 的代金券"，改签由 reservation_agent 办理，
+  原因：政策规定"航班延误、用户改签后，可按乘客数发 60 美元/人 的代金券"，改签由 reservation_agent 办理，
   如果补偿必须切到 cancel_refund_agent，一件事会被拆到两个 Agent 里。
 - 产品政策咨询使用证据专用子图：先检索，再让模型选择适用小节，程序渲染完整原文和固定追问/缺失提示。
   模型自由文本不会进入回复；语义选材仍需评测。
-- 评测模式（τ-bench）：个别 Agent 的职责说明换成 eval_duties，
-  · 订票的最后一步改成"先在对话里列出详情、得到 yes 再下单"（评测没有确认卡片，模拟用户只会在对话里确认）；
-  · 航班查询不提 Neo4j 航线工具，政策咨询不用 RAG 检索、直接注入全部核心政策——
-    评测环境只有 τ-bench 的 14 个工具和原版政策，不能依赖本项目的数据库和扩充的仿真政策。
 """
 
 import uuid
@@ -39,15 +35,10 @@ class AgentSpec:
     tools: list[str]                          # MCP 工具白名单
     policy: tuple[str, ...] = ()              # 注入的核心政策文件
     local_tools: list[str] = field(default_factory=list)   # 本地工具（Neo4j 航线、Milvus 政策检索）
-    eval_duties: str | None = None            # 评测模式下替换 duties（None = 两种模式相同）
-    eval_policy: tuple[str, ...] | None = None   # 评测模式下替换 policy（None = 相同）
 
-
-ALL_CORE_POLICY = ("01_general", "02_booking", "03_checked_baggage", "04_travel_insurance", "05_modify",
-                   "06_cancellation", "07_compensation")
 
 _FLIGHT_SEARCH_BASE = """你负责帮用户查询航班和航线，只做查询，不能下单或修改订单。
-- 用户说城市名时，用 list_all_airports 找到对应的机场代码（一个城市可能有多个机场，如纽约有 JFK 和 LGA）。
+- 用户说城市名时，用 list_all_airports 找到对应的机场代码。
 - 查某天能订的航班：用 search_direct_flight（直飞）和 search_onestop_flight（一次中转）。
 {routes}- 列出结果时说明航班号、起降时间（美东时间）、各舱位价格和余座。
 - 用户想订票时，告诉他可以直接说"帮我订这个航班"。"""
@@ -61,14 +52,13 @@ _BOOKING_BASE = """你负责为用户预订新机票。办理步骤：
 5. 用 calculate 算出总价（机票 × 人数 + 保险 + 付费行李），确认支付方式和各自金额（必须是档案里已有的支付方式）。
 6. {last}"""
 _BOOKING_LAST_PRODUCT = "以上信息齐全后直接调用 book_reservation（系统会弹出确认卡片让用户确认，你不用在对话里再问一次）。"
-_BOOKING_LAST_EVAL = "以上信息齐全后，先向用户完整列出订单详情（航班、舱位、乘客、行李、保险、支付方式与金额），得到用户明确确认（yes）后再调用 book_reservation。"
+
 
 
 SPECS: dict[str, AgentSpec] = {
     "flight_search_agent": AgentSpec(
         role="航班查询专员",
         duties=_FLIGHT_SEARCH_BASE.format(routes=_ROUTES_LINE),
-        eval_duties=_FLIGHT_SEARCH_BASE.format(routes=""),
         tools=SEARCH + COMMON,
         policy=("01_general",),
         local_tools=["query_flight_routes"],
@@ -76,7 +66,6 @@ SPECS: dict[str, AgentSpec] = {
     "booking_agent": AgentSpec(
         role="订票专员",
         duties=_BOOKING_BASE.format(last=_BOOKING_LAST_PRODUCT),
-        eval_duties=_BOOKING_BASE.format(last=_BOOKING_LAST_EVAL),
         tools=["get_user_details"] + SEARCH + ["book_reservation"] + COMMON,
         policy=("01_general", "02_booking", "03_checked_baggage", "04_travel_insurance"),
     ),
@@ -126,10 +115,6 @@ SPECS: dict[str, AgentSpec] = {
 - 你不能办理任何业务；用户想订票、改签、退票时，告诉他可以直接提出办理需求。""",
         tools=["transfer_to_human_agents"],
         local_tools=["query_vector_db"],
-        eval_duties="""你负责回答航空公司的规则类问题（行李、保险、改签、退票、补偿等）。
-- 只根据下方政策条款回答；条款里没有的内容，直接说政策中没有相关规定，不要凭常识补充。
-- 你不能办理任何业务；用户想订票、改签、退票时，告诉他可以直接提出办理需求。""",
-        eval_policy=ALL_CORE_POLICY,
     ),
     "human_handoff": AgentSpec(
         role="人工转接",
@@ -197,27 +182,22 @@ def load_local_tools() -> dict:
     return {"query_flight_routes": query_flight_routes, "query_vector_db": query_vector_db}
 
 
-def build_specialists(mcp_tools: dict, llm, mode: str = "product", local_tools: dict | None = None) -> dict:
+def build_specialists(mcp_tools: dict, llm, local_tools: dict | None = None) -> dict:
     """返回 {Agent 名: 编译好的 ReAct 子图}。
-    mcp_tools：{工具名: 工具}。产品模式来自 MCPToolRegistry；评测模式来自 TauBenchBackend。
-    产品模式下，写工具会被包上人工确认（interrupt）。"""
+    所有写工具强制确认。"""
     local_tools = local_tools if local_tools is not None else load_local_tools()
     agents = {}
     for name, spec in SPECS.items():
         tools = [mcp_tools[t] for t in spec.tools if t in mcp_tools]
         tools += [local_tools[t] for t in spec.local_tools if t in local_tools]
-        if mode == "product":
-            tools = wrap_write_tools(tools)
+        tools = wrap_write_tools(tools)
         duties, policy = spec.duties, spec.policy
-        if mode == "eval":
-            duties = spec.eval_duties or spec.duties
-            policy = spec.eval_policy if spec.eval_policy is not None else spec.policy
 
         def prompt(state, spec=spec, duties=duties, policy=policy):
-            system = build_system_prompt(spec.role, duties, policy, mode, state.get("memory_context", ""))
+            system = build_system_prompt(spec.role, duties, policy, state.get("memory_context", ""))
             return [SystemMessage(content=system)] + list(state["messages"])
 
-        if name == "policy_agent" and mode == "product" and POLICY_TOOL in local_tools:
+        if name == "policy_agent" and POLICY_TOOL in local_tools:
             from agents.policy import build_policy_agent
             agents[name] = build_policy_agent(llm, local_tools[POLICY_TOOL], retrieve_before_answer, policy_query)
             continue

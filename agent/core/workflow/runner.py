@@ -2,7 +2,7 @@
 执行"一轮对话"的公共逻辑：FastAPI 的 chat_service、命令行 main.py、演示脚本和测试都用它。
 
 一轮对话分两种情况：
-1. 这个会话有一个被 interrupt 暂停、等待确认的写操作 → 把用户这句话当作确认/拒绝，用 Command(resume=...) 恢复；
+1. 这个会话有一个被 interrupt 暂停、等待确认的写操作 → 按操作编号确认或拒绝，用 Command(resume=...) 恢复；
 2. 没有 → 正常把用户消息送进图（orchestrator 路由 → 专业 Agent）。
 
 thread_id 用 "user_id:session_id"：只用 session_id 的话，两个用户恰好用了同一个 session_id（比如前端默认的
@@ -25,7 +25,6 @@ from typing import Any, AsyncIterator, Optional
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 from langgraph.types import Command
 
-from agents.hitl import parse_decision
 
 RECURSION_LIMIT = 50
 
@@ -33,7 +32,7 @@ RECURSION_LIMIT = 50
 def make_config(user_id: str, session_id: str, callbacks: Optional[list] = None) -> dict:
     config = {"configurable": {"thread_id": f"{user_id}:{session_id}", "user_id": user_id},
               "recursion_limit": RECURSION_LIMIT}
-    if callbacks:                               # 评测用：统计 token 用量
+    if callbacks:                               # 统计本轮 token 用量
         config["callbacks"] = callbacks
     return config
 
@@ -51,10 +50,10 @@ async def pending_confirmation(graph, config) -> Optional[dict]:
     """返回该会话当前等待确认的操作（interrupt payload），没有则返回 None。"""
     snap = await graph.aget_state(config)
     for intr in getattr(snap, "interrupts", ()) or ():
-        return intr.value
+        return {**intr.value, "interrupt_id": intr.id}
     for task in snap.tasks:                      # 兼容旧版本 LangGraph：中断信息挂在 tasks 上
         for intr in task.interrupts:
-            return intr.value
+            return {**intr.value, "interrupt_id": intr.id}
     return None
 
 
@@ -65,11 +64,11 @@ def _text(content) -> str:
 
 def confirm_prompt(payload: dict) -> str:
     return (f"请确认以下操作：\n{payload.get('summary_zh', '')}\n\n"
-            "回复“确认”执行；如需调整，直接告诉我要改什么。")
+            "请使用确认按钮办理，需要调整可直接输入修改意见。")
 
 
 async def stream_turn(graph, user_id: str, session_id: str, text: str, *,
-                      confirm: Optional[bool] = None, memory_context: str = "",
+                      confirm: Optional[bool] = None, operation_id: str | None = None, memory_context: str = "",
                       callbacks: Optional[list] = None) -> AsyncIterator[dict]:
     """边执行边产出事件（dict），type 取值：
         node     {"key": 节点名}                       经过了一个新节点（orchestrator / confirm / 某个专业 Agent）
@@ -77,7 +76,7 @@ async def stream_turn(graph, user_id: str, session_id: str, text: str, *,
         token    {"text": 片段}                         模型输出的一小段文字（真流式）
         confirm  {"payload": interrupt 的内容}           停在一个待确认的写操作上
         done     {"text", "route", "confirm", "resumed", "tool_calls"}   本轮结束，附完整结果
-    confirm：前端点了【确认】/【取消】按钮时直接传 True/False；为 None 时从 text 判断（"确认""好的"等）。"""
+    confirm 仅接受针对当前操作编号的明确决定。"""
     config = make_config(user_id, session_id, callbacks)
     pending = await pending_confirmation(graph, config)
     route: list[str] = []
@@ -90,9 +89,14 @@ async def stream_turn(graph, user_id: str, session_id: str, text: str, *,
             return {"type": "node", "key": key}
         return None
 
+    if confirm is not None and (not pending or not operation_id or operation_id != pending["operation_id"]):
+        raise ValueError("确认编号与当前待处理操作不一致")
     if pending:
-        approved, _ = parse_decision(text) if confirm is None else (confirm, "")
-        graph_input: Any = Command(resume={"approved": approved, "feedback": "" if approved else text})
+        approved = confirm is True
+        decision = {"approved": approved, "feedback": "" if approved else text,
+                    "action": pending["action"], "args": pending["args"],
+                    "operation_id": pending["operation_id"]}
+        graph_input: Any = Command(resume={pending["interrupt_id"]: decision})
         yield visit("confirm")
     else:
         graph_input = {"messages": [HumanMessage(content=text)], "user_id": user_id,
@@ -149,10 +153,10 @@ async def stream_turn(graph, user_id: str, session_id: str, text: str, *,
 
 
 async def run_turn(graph, user_id: str, session_id: str, text: str, *,
-                   confirm: Optional[bool] = None, memory_context: str = "",
+                   confirm: Optional[bool] = None, operation_id: str | None = None, memory_context: str = "",
                    callbacks: Optional[list] = None) -> TurnResult:
-    """非流式版本：收集 stream_turn 的事件，返回完整结果（CLI、测试、演示脚本、τ-bench 评测用）。"""
-    async for ev in stream_turn(graph, user_id, session_id, text, confirm=confirm, memory_context=memory_context,
+    """非流式版本：收集 stream_turn 的事件，返回完整结果（CLI、测试、演示脚本用）。"""
+    async for ev in stream_turn(graph, user_id, session_id, text, confirm=confirm, operation_id=operation_id, memory_context=memory_context,
                                 callbacks=callbacks):
         if ev and ev["type"] == "done":
             return TurnResult(ev["text"], ev["route"], confirm=ev["confirm"], resumed=ev["resumed"],

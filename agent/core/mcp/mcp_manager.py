@@ -25,6 +25,7 @@ MCPToolRegistry：全局唯一的 MCP 工具注册表，负责 MCP Server 子进
 """
 
 import asyncio
+import os
 import copy
 import json
 import logging
@@ -41,7 +42,7 @@ from mcp.shared.exceptions import McpError
 
 from backends.base import WRITE_TOOLS
 from core import clock
-from core.mcp.interceptors import USER_SCOPED_TOOLS, UserIdInjector
+from core.mcp.interceptors import USER_SCOPED_TOOLS, UserIdInjector, confirmed_operation
 from core.observability import current_trace_id, event
 
 log = logging.getLogger(__name__)
@@ -96,6 +97,8 @@ class _SessionProxy:
 
     async def call_tool(self, name: str, arguments: dict | None = None, *args, **kwargs):
         retryable = name not in WRITE_TOOLS
+        if not retryable:
+            kwargs["meta"] = {**(kwargs.get("meta") or {}), "operation_id": confirmed_operation.get()}
         trace_id = current_trace_id()
         if trace_id:
             kwargs = {**kwargs, "meta": {**(kwargs.get("meta") or {}), "trace_id": trace_id}}
@@ -152,8 +155,10 @@ class MCPToolRegistry:
                 if cfg.get("cwd") and not Path(cfg["cwd"]).is_absolute():
                     cfg["cwd"] = str(PROJECT_ROOT / cfg["cwd"])
                 # 子进程的环境：时钟模式与父进程保持一致（测试强制 fixed 时，MCP Server 也必须是 fixed）；
-                # env 参数在测试时用来切换到 airline_test 库
-                cfg["env"] = {clock.ENV_KEY: clock.mode(), **cfg.get("env", {}), **(env or {})}
+                # env 参数在测试时用来切换到 wingdesk_test 库
+                db_env = {k: os.environ[k] for k in ("MYSQL_DATABASE", "MYSQL_HOST", "MYSQL_PORT",
+                          "MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_UNIX_SOCKET") if k in os.environ}
+                cfg["env"] = {**db_env, clock.ENV_KEY: clock.mode(), **cfg.get("env", {}), **(env or {})}
         return servers
 
     # ------------------------------------------------------------ 启停

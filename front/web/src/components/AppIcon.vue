@@ -9,6 +9,7 @@ defineProps<{ name: string }>()
 const paths: Record<string, string[]> = {
   plane: ['m22 2-7 20-4-9-9-4L22 2Z', 'M22 2 11 13'],
   plus: ['M12 5v14M5 12h14'],
+  trash: ['M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7'],
   chat: ['M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2v-10a9.5 9.5 0 0 1 19 0Z', 'M7 9h9M7 13h6'],
   search: ['M16.5 16.5 21 21', 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z'],
   ticket: ['M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4V6Z', 'M15 6v2m0 3v2m0 3v2'],

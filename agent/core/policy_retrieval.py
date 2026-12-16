@@ -37,7 +37,7 @@ def corpus():
 
 
 def collection_name(fingerprint):
-    return f'airline_policy_hybrid_v1_{fingerprint[:12]}'
+    return f'wingdesk_policy_v2_{fingerprint[:12]}'
 
 
 def client():

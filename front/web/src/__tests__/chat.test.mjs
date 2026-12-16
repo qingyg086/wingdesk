@@ -5,7 +5,7 @@ import ts from 'typescript'
 
 const source = readFileSync(new URL('../chat.ts', import.meta.url), 'utf8')
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
-const { applyEvent, createEventParser, restoreSessions, settleConfirmation } = await import(
+const { applyEvent, createEventParser, removeSession, restoreSessions, settleConfirmation, receiptText } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 )
 
@@ -71,4 +71,34 @@ test('invalid stored sessions do not crash startup', () => {
   assert.deepEqual(restoreSessions(null), [])
   assert.deepEqual(restoreSessions('{"messages":[]}'), [])
   assert.deepEqual(restoreSessions('[null, {"id":"x","messages":[null]}]'), [])
+})
+
+test('only a committed receipt with the right operation ID reports success', () => {
+  const row = { operation_id: 'current', status: 'committed', result: '{"reservation_id":"WD001A"}' }
+  assert.equal(receiptText('current', row), '已办理，订单号 WD001A')
+  assert.match(receiptText('old', row), /不匹配/)
+  assert.match(receiptText('current', { ...row, status: 'rejected' }), /没有写入/)
+  assert.match(receiptText('current', { ...row, status: 'unknown' }), /无法确认/)
+})
+
+test('deleting another chat preserves the current chat and its confirmation', () => {
+  const chat = { id: 'a', updatedAt: 1, messages: [{ confirmState: 'waiting' }] }
+  const result = removeSession([chat, { id: 'b', updatedAt: 3 }], 'a', 'b', assert.fail)
+  assert.deepEqual(result, { sessions: [chat], currentId: 'a' })
+  assert.equal(result.sessions[0].messages[0].confirmState, 'waiting')
+})
+
+test('deleting the current chat selects the most recent remaining chat', () => {
+  const chats = [{ id: 'a', updatedAt: 1 }, { id: 'b', updatedAt: 3 }, { id: 'c', updatedAt: 2 }]
+  const result = removeSession(chats, 'b', 'b', assert.fail)
+  assert.equal(result.currentId, 'c')
+  assert.deepEqual(result.sessions.map((s) => s.id), ['a', 'c'])
+})
+
+test('deleting the last chat discards pending confirmations and uses a new ID', () => {
+  const old = { id: 'old', messages: [{ confirm: { operation_id: 'discard' }, confirmState: 'waiting' }] }
+  const fresh = { id: 'fresh', messages: [] }
+  const result = removeSession([old], 'old', 'old', () => fresh)
+  assert.deepEqual(result, { sessions: [fresh], currentId: fresh.id })
+  assert.deepEqual(removeSession(result.sessions, fresh.id, 'old', assert.fail), result)
 })

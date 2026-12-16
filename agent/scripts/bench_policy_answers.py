@@ -6,7 +6,7 @@ clarification cases that do not ask anything. Passing the checks does not prove 
 so the full answers are kept for manual review. No router, cache or business tools are involved.
 
     python agent/scripts/bench_policy_answers.py --output eval/results/my_policy_answers.json
-    python agent/scripts/bench_policy_answers.py --rescore eval/results/20261108_policy_answers_final.json
+    python agent/scripts/bench_policy_answers.py --rescore eval/results/my_policy_answers.json
 """
 import argparse
 import asyncio

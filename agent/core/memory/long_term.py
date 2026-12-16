@@ -9,7 +9,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-COLLECTION_NAME = "long_term_memory"
+COLLECTION_NAME = "wingdesk_preferences_v2"
 
 
 def _escape(value: str) -> str:

@@ -29,6 +29,8 @@ async def open_checkpointer(path: Path) -> AsyncIterator[AsyncSqliteSaver]:
         # Checkpoints contain user messages and tool arguments. Restrict the
         # deserializer to LangGraph's built-in safe types on every startup.
         serde = JsonPlusSerializer(allowed_msgpack_modules=None)
+        # Overwrite freed cells when a conversation is deleted.
+        await connection.execute("PRAGMA secure_delete = ON")
         saver = AsyncSqliteSaver(connection, serde=serde)
         await saver.setup()  # Fail startup if the checkpoint database is unusable.
         yield saver

@@ -1,14 +1,14 @@
 """
-演示数据：时间平移 + 滚动生成航班。只用于演示库（默认 airline）；测试库 airline_test 和 τ-bench 评测不受影响。
+演示数据：时间平移 + 滚动生成航班。只用于演示库（默认 wingdesk）；测试库 wingdesk_test 不受影响。
 
 用法（在项目根目录）：
-    python agent/database/demo_data.py rebase     # 重新导入原始数据，并整体平移到"今天"（会清掉演示库里新产生的订单）
+    python agent/database/demo_data.py rebase     # 重新导入原始数据，并整体平移到"今天"（仅允许空库或独立测试库）
     python agent/database/demo_data.py roll       # 补齐未来航班、推进航班状态（可重复执行；后端在 live 时钟下每小时自动执行）
     python agent/database/demo_data.py status     # 查看平移基准、航班日期范围和今天的航班状态
 
-时间平移（rebase）：原始数据的设定时间是 2024-05-15 15:00（美东时间）。计算 offset = 今天 - 2024-05-15（天），
+时间平移（rebase）：原始数据的设定时间是 2026-04-15 15:00（美东时间）。计算 offset = 今天 - 2026-04-15（天），
 把航班实例的日期和时间、订单航段日期、订单下单时间都加上 offset。数据之间的相对关系不变：
-原来"5 天后起飞"的订单平移后还是 5 天后起飞，"下单 24 小时内可取消"之类的规则照样成立。
+原来"5 天后起飞"的订单平移后还是 5 天后起飞，订单创建时间和航班的相对间隔也不变。
 原始数据记录的是下午 3 点时的航班状态，平移后再按当前时刻对齐：还没到起飞时间的"已降落 / 飞行中"
 退回"准点 / 延误"（保留原来的延误时长），已起飞未到达的"已降落"改为"飞行中"。
 
@@ -37,12 +37,12 @@ import pymysql
 sys.path.insert(0, str(Path(__file__).resolve().parent))         # import_airline
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # agent/（core.clock）
 
-from import_airline import DATA, DB_NAME, connect, import_all    # noqa: E402
+from import_airline import DATA, DB_NAME, connect, import_all, schedule    # noqa: E402
 from core import clock                                            # noqa: E402
 
 log = logging.getLogger(__name__)
 
-BASE_DATE = clock.FIXED_NOW.date()          # 原始数据的"今天"：2024-05-15
+BASE_DATE = clock.FIXED_NOW.date()          # 原始数据的"今天"：2026-04-15
 HORIZON_DAYS = 60
 DELAY_RATE, CANCEL_RATE = 0.10, 0.03
 CABINS = ("basic_economy", "economy", "business")
@@ -76,7 +76,7 @@ def _rng(flight_number: str, day: date, salt: str) -> random.Random:
 
 def load_pools() -> dict[str, list[dict]]:
     """每个航班在原始数据里的可订日期（available），作为生成余座和价格的基准。"""
-    flights = json.loads((DATA / "flights.json").read_text(encoding="utf-8"))
+    flights = schedule()
     return {fn: [x for _, x in sorted(v["dates"].items()) if x["status"] == "available"]
             for fn, v in flights.items()}
 
@@ -291,12 +291,12 @@ def summary(database: str | None = None, now: datetime | None = None) -> dict:
 # ------------------------------------------------------------------ 后端定时任务
 async def roll_periodically(interval_seconds: int = 3600) -> None:
     """后端在 live 时钟下运行：启动时滚动一次，之后每隔 interval_seconds 再滚动。
-    演示库还没平移过（仍是 2024 年的原始数据）时只提示、不改数据。"""
+    演示库还没平移过（仍是 2026 年的原始数据）时只提示、不改数据。"""
     while True:
         try:
             meta = await asyncio.to_thread(read_meta)
             if "offset_days" not in meta:
-                log.warning("演示库还没有做时间平移，航班仍停留在 2024 年。"
+                log.warning("演示库还没有做时间平移，航班仍停留在 2026 年。"
                             "请运行 python agent/database/demo_data.py rebase")
                 return
             stats = await asyncio.to_thread(roll)
@@ -309,12 +309,12 @@ async def roll_periodically(interval_seconds: int = 3600) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="演示数据：时间平移 + 滚动生成航班")
     ap.add_argument("command", choices=["rebase", "roll", "status"])
-    ap.add_argument("--database", default=None, help="默认取 agent/.env 里的 MYSQL_DATABASE（airline）")
+    ap.add_argument("--database", default=None, help="默认取 agent/.env 里的 MYSQL_DATABASE（wingdesk）")
     ap.add_argument("--horizon", type=int, default=HORIZON_DAYS, help="生成到今天往后多少天，默认 60")
     args = ap.parse_args()
 
     if clock.is_fixed():
-        print(f"[WARN] {clock.ENV_KEY} 不是 live：后端仍会按 2024-05-15 运行。"
+        print(f"[WARN] {clock.ENV_KEY} 不是 live：后端仍会按 2026-04-15 运行。"
               f"演示时请在 agent/.env 里设置 {clock.ENV_KEY}=live")
     if args.command == "rebase":
         res = rebase(args.database, horizon=args.horizon)

@@ -7,7 +7,6 @@
 
 定位：图里只有"航线结构"（航班号 + 计划时刻），没有当天的余座、价格和状态。
 它用来回答"A 到 B 有哪些走法、经哪里转"，要订票还得用 search_direct_flight / search_onestop_flight 查当天情况。
-两次中转是 τ-bench 原版工具没有的能力，属于图数据库擅长的多跳路径查询。
 """
 
 import json
@@ -22,10 +21,9 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 _driver = None
 
 # 可变长度路径：1~3 段航班。约束：
-#  1) 每段的到达时间 <= 下一段的出发时间（与 τ-bench 原版一致，直接比较时刻字符串，含 +1 的次日到达也照此比较）；
 #  2) 不经过重复机场（不绕圈）。
 ROUTE_QUERY = """
-MATCH p = (a:Airport {code: $origin})-[:FLIGHT*1..3]->(b:Airport {code: $destination})
+MATCH p = (a:WingDeskAirport {code: $origin})-[:WD_FLIGHT*1..3]->(b:WingDeskAirport {code: $destination})
 WITH p, relationships(p) AS rs, nodes(p) AS ns
 WHERE size(rs) <= $max_legs
   AND ALL(i IN range(0, size(rs) - 2)

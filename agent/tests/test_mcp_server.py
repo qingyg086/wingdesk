@@ -1,5 +1,5 @@
 """
-MCP 层集成测试：真实拉起 airline_server 子进程（连 airline_test 库），通过 LangGraph 的 ToolNode 调用工具，
+MCP 层集成测试：真实拉起 airline_server 子进程（连 wingdesk_test 库），通过 LangGraph 的 ToolNode 调用工具，
 验证：工具清单、user_id 对模型不可见、强制注入当前用户、未登录拒绝执行、订单越权拦截、全程只有一个子进程。
 """
 
@@ -14,11 +14,11 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
 from backends.base import ALL_TOOLS
-from core.mcp.interceptors import USER_SCOPED_TOOLS
+from core.mcp.interceptors import USER_SCOPED_TOOLS, confirmed_operation
 from core.mcp.mcp_manager import MCPToolRegistry
 
-MIA, LUCAS = "mia_li_3668", "lucas_wilson_8118"
-MIA_RES, LUCAS_RES = "NO6JO3", "I6XC2H"
+RIVER, SKY = "river", "sky"
+RIVER_RES, SKY_RES = "WD001A", "WD002A"
 
 
 class Harness:
@@ -26,7 +26,7 @@ class Harness:
 
     async def __aenter__(self):
         self.reg = MCPToolRegistry()
-        await self.reg.start(env={"MYSQL_DATABASE": "airline_test"})
+        await self.reg.start(env={"MYSQL_DATABASE": "wingdesk_test"})
         g = StateGraph(MessagesState)
         g.add_node("tools", ToolNode(self.reg.get_tools()))
         g.add_edge(START, "tools")
@@ -55,7 +55,7 @@ def mcp_children() -> int:
 
 @pytest.fixture()
 def fresh_db(rw):
-    """借用 rw 夹具：每个测试前重新导入 airline_test。"""
+    """借用 rw 夹具：每个测试前重新导入 wingdesk_test。"""
     return rw
 
 
@@ -74,11 +74,11 @@ async def test_tools_listed_and_user_id_hidden(fresh_db):
 @pytest.mark.asyncio
 async def test_user_id_injected_and_overridden(fresh_db):
     async with Harness() as h:
-        text, _ = await h.call("get_user_details", {}, user=MIA)
-        assert '"first_name": "Mia"' in text
+        text, _ = await h.call("get_user_details", {}, user=RIVER)
+        assert '"first_name": "River"' in text
         # 模型硬塞别人的 user_id：被拦截器改回当前用户
-        text, _ = await h.call("get_user_details", {"user_id": LUCAS}, user=MIA)
-        assert '"first_name": "Mia"' in text and "Lucas" not in text
+        text, _ = await h.call("get_user_details", {"user_id": SKY}, user=RIVER)
+        assert '"first_name": "River"' in text and "Sky" not in text
 
 
 @pytest.mark.asyncio
@@ -93,14 +93,15 @@ async def test_fail_closed_without_login(fresh_db):
 @pytest.mark.asyncio
 async def test_reservation_ownership(fresh_db):
     async with Harness() as h:
-        text, _ = await h.call("get_reservation_details", {"reservation_id": MIA_RES}, user=MIA)
-        assert f'"reservation_id": "{MIA_RES}"' in text
+        text, _ = await h.call("get_reservation_details", {"reservation_id": RIVER_RES}, user=RIVER)
+        assert f'"reservation_id": "{RIVER_RES}"' in text
         # 别人的订单：返回和"订单不存在"完全相同的文本
-        text, _ = await h.call("get_reservation_details", {"reservation_id": LUCAS_RES}, user=MIA)
+        text, _ = await h.call("get_reservation_details", {"reservation_id": SKY_RES}, user=RIVER)
         assert text == "Error: user not found"
-        text, _ = await h.call("cancel_reservation", {"reservation_id": LUCAS_RES}, user=MIA)
+        confirmed_operation.set("a"*32)
+        text, _ = await h.call("cancel_reservation", {"reservation_id": SKY_RES}, user=RIVER)
         assert text == "Error: reservation not found"
-        text, _ = await h.call("get_reservation_details", {"reservation_id": LUCAS_RES}, user=LUCAS)
+        text, _ = await h.call("get_reservation_details", {"reservation_id": SKY_RES}, user=SKY)
         assert '"status": "cancelled"' not in text                        # 别人的订单没有被取消
 
 
@@ -109,7 +110,7 @@ async def test_single_subprocess_for_many_calls(fresh_db):
     """30 次并发调用之后，仍然只有 1 个 MCP 子进程（无状态模式下每次调用都会拉起一个新的子进程）。"""
     async with Harness() as h:
         await asyncio.gather(*[h.call("search_direct_flight",
-                                      {"origin": "JFK", "destination": "SEA", "date": "2024-05-20"}, user=MIA)
+                                      {"origin": "JFK", "destination": "SEA", "date": "2026-04-20"}, user=RIVER)
                                for _ in range(30)])
         assert mcp_children() == 1
     await asyncio.sleep(0.5)
@@ -120,5 +121,8 @@ async def test_single_subprocess_for_many_calls(fresh_db):
 async def test_write_tool_through_mcp(fresh_db):
     """写工具走完整链路：发代金券给当前用户（模型传的 user_id 被忽略）。"""
     async with Harness() as h:
-        text, _ = await h.call("send_certificate", {"user_id": LUCAS, "amount": 100}, user=MIA)
-        assert text.startswith("Certificate certificate_") and f"user {MIA}" in text
+        text, _ = await h.call("send_certificate", {"amount": 100}, user=RIVER)
+        assert "invalid confirmed operation" in text
+        confirmed_operation.set("b"*32)
+        text, _ = await h.call("send_certificate", {"user_id": SKY, "amount": 100}, user=RIVER)
+        assert text.startswith("Certificate certificate_") and f"user {RIVER}" in text

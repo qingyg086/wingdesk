@@ -56,12 +56,27 @@ summary::-webkit-details-marker { display: none; }
 .history-search input { width: 100%; min-width: 0; border: 0; background: transparent; color: white; font-size: 12px; padding: 5px; border-radius: 3px; }
 .history-search input::placeholder { color: #9aafbe; }
 .sessions { flex: 1; min-height: 80px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #4c6578 transparent; }
-.session-button { display: flex; gap: 10px; align-items: center; width: 100%; padding: 11px 13px; margin-bottom: 5px; border: 1px solid transparent; background: transparent; border-radius: 8px; text-align: left; color: #b9c8d3; font-size: 12px; }
-.session-button > svg { width: 16px; height: 16px; }
-.session-button > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-button.active { background: #2b455a; border-color: #3a5368; color: #fff; }
-.session-button:hover:not(:disabled) { background: #263f54; }
-.session-dot { width: 5px; height: 5px; background: #8dc3c6; border-radius: 50%; flex-shrink: 0; margin-left: auto; }
+.session-row { display: flex; align-items: center; margin-bottom: 5px; padding-right: 3px; border: 1px solid transparent; border-radius: 8px; color: #b9c8d3; }
+.session-row:hover, .session-row:focus-within { background: #263f54; }
+.session-row.active { background: #2b455a; border-color: #456077; color: #fff; }
+.session-button, .session-delete { border: 0; background: transparent; border-radius: 6px; }
+.session-button { display: flex; gap: 10px; align-items: center; min-width: 0; flex: 1; padding: 11px 5px 11px 12px; text-align: left; font-size: 12px; }
+.session-row button:focus-visible { outline-offset: -2px; }
+.session-button svg, .session-delete svg { width: 16px; height: 16px; }
+.session-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-delete { display: grid; place-items: center; width: 34px; height: 34px; color: #9cb2c3; }
+.session-delete:hover:not(:disabled), .session-delete:focus-visible { color: #ffd1c8; background: #ffffff12; }
+.delete-dialog { width: min(400px, calc(100vw - 32px)); padding: 26px; color: var(--ink); border: 0; border-radius: 16px; box-shadow: 0 18px 70px #10243740; }
+.delete-dialog::backdrop { background: #10243780; backdrop-filter: blur(3px); }
+.delete-dialog h2 { font-size: 19px; margin: 0 0 12px; }
+.delete-title { display: block; overflow-wrap: anywhere; }
+.delete-dialog p { margin: 8px 0 0; font-size: 13px; color: #516677; line-height: 1.8; }
+.delete-dialog [role="alert"] { color: var(--danger); }
+.delete-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+.delete-actions button { padding: 9px 18px; border: 1px solid #d2dde5; border-radius: 8px; background: white; font-weight: 600; }
+.delete-actions button:hover { background: #eff4f7; }
+.delete-actions .delete-confirm { color: white; background: var(--danger); border-color: var(--danger); }
+.delete-actions .delete-confirm:hover { background: #973a2d; }
 .no-sessions { font-size: 12px; padding: 6px 12px; color: #acbdca; }
 .service-guide { border-top: 1px solid #354d60; margin-top: 15px; padding-top: 12px; }
 .service-guide summary { display: flex; align-items: center; gap: 9px; font-size: 11px; padding: 8px; color: #b5c6d2; }
@@ -80,11 +95,9 @@ summary::-webkit-details-marker { display: none; }
 .account-panel { display: flex; gap: 10px; align-items: center; border-top: 1px solid #354d60; padding: 18px 4px 10px; position: relative; }
 .account-avatar { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: #c5d9d8; color: #254451; font-size: 11px; font-weight: 700; }
 .account-select { flex: 1; min-width: 0; }
-.account-select label { display: flex; align-items: center; gap: 8px; font-size: 9px; color: #a3b6c4; }
-.account-select label span { color: #ddc59a; font-size: 9px; }
-.account-select select { width: 100%; appearance: none; border: 0; background: transparent; color: #f0f4f7; font-size: 12px; padding: 1px 18px 1px 0; cursor: pointer; }
-.account-select select option { color: var(--ink); background: white; }
-.account-chevron { width: 13px; height: 13px; transform: rotate(90deg); position: absolute; right: 5px; bottom: 19px; pointer-events: none; }
+.account-select strong, .account-select small { display: block; color: #f0f4f7; font-size: 13px; }
+.account-select small { color: #ddc59a; font-size: 11px; margin-top: 4px; }
+.signout { color: #e5eef1; font-size: 12px; padding: 6px; background: transparent; border: 0; }
 .sidebar-footer { display: flex; justify-content: space-between; color: #90a7b8; padding: 12px 5px 0; font-size: 8px; letter-spacing: .12em; }
 .workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
 .topbar { height: 72px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 38px; border-bottom: 1px solid var(--rule); background: #fff; gap: 24px; }
@@ -437,3 +450,5 @@ summary::-webkit-details-marker { display: none; }
   .suggestion-row { margin-top: 16px; }
   .welcome-footnote { margin-top: 15px; }
 }
+
+.receipt { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: #265762; font-size: 13px; margin-top: 12px; }

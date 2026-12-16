@@ -1,5 +1,5 @@
 """
-预热 L1 政策问答缓存：把高频问答写进 Milvus 的 qa_semantic_cache 集合。
+预热 L1 政策问答缓存：把高频问答写进 Milvus 的 wingdesk_qa_v2 集合。
 服务默认只对完全相同的预置问法直接回复；近义问法匹配需要显式启用 semantic 模式。
 
 用法（在项目根目录）：

@@ -122,7 +122,7 @@ async def wait_until(cond, timeout=20.0):
     return True
 
 
-ARGS = {"origin": "JFK", "destination": "SEA", "date": "2024-05-20"}
+ARGS = {"origin": "JFK", "destination": "SEA", "date": "2026-04-20"}
 
 
 def texts(result) -> list[str]:
@@ -133,7 +133,7 @@ def texts(result) -> list[str]:
 @pytest.mark.asyncio
 async def test_tool_call_recovers_after_server_process_is_killed(_imported_once):
     reg = MCPToolRegistry(call_timeout=5, ping_interval=3600)        # 关掉定时 ping，只靠调用失败触发重连
-    await reg.start(env={"MYSQL_DATABASE": "airline_test"})
+    await reg.start(env={"MYSQL_DATABASE": "wingdesk_test"})
     try:
         tool = reg.get_tools(["search_direct_flight"])[0]
         first = await tool.ainvoke(ARGS)
@@ -141,7 +141,7 @@ async def test_tool_call_recovers_after_server_process_is_killed(_imported_once)
         assert pid, "没找到 MCP Server 子进程"
         os.kill(pid, signal.SIGKILL)
         second = await tool.ainvoke(ARGS)                            # 同一个工具对象，Agent 图不用重建
-        assert texts(second) == texts(first) and "HAT069" in texts(first)[0]
+        assert texts(second) == texts(first) and "WD101" in texts(first)[0]
         assert reg.stats["airline"]["restarts"] == 1 and server_pid() not in (None, pid)
         assert reg.health()["healthy"]
     finally:
@@ -152,7 +152,7 @@ async def test_tool_call_recovers_after_server_process_is_killed(_imported_once)
 @pytest.mark.asyncio
 async def test_health_check_reconnects_without_any_tool_call(_imported_once):
     reg = MCPToolRegistry(call_timeout=5, ping_interval=0.3)
-    await reg.start(env={"MYSQL_DATABASE": "airline_test"})
+    await reg.start(env={"MYSQL_DATABASE": "wingdesk_test"})
     try:
         pid = server_pid()
         os.kill(pid, signal.SIGKILL)
@@ -168,7 +168,7 @@ async def test_health_check_reconnects_without_any_tool_call(_imported_once):
 async def test_health_check_endpoint_detects_failure_immediately(_imported_once):
     """/api/health 调用 check()：主动 ping，杀掉子进程后立刻报告不健康，而不是等下一次定时 ping。"""
     reg = MCPToolRegistry(call_timeout=5, ping_interval=3600)
-    await reg.start(env={"MYSQL_DATABASE": "airline_test"})
+    await reg.start(env={"MYSQL_DATABASE": "wingdesk_test"})
     try:
         assert (await reg.check())["healthy"]
         os.kill(server_pid(), signal.SIGKILL)

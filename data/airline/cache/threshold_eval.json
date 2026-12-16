@@ -172,7 +172,7 @@
       "near": "insurance"
     },
     {
-      "text": "帮我把订单 AIXC49 退掉",
+      "text": "帮我把订单 WD001A 退掉",
       "label": "hard_negative",
       "near": "refund_rule"
     },

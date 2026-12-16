@@ -1,10 +1,8 @@
 # Milvus 嵌入式单机模式：内置 etcd + 本地文件存储，不依赖 MinIO
-# 数据存放在 ~/milvus-deploy/volumes/milvus（项目目录外）
-name: wingdesk-milvus
+name: wingdesk-vectors-v2
 
 services:
   milvus:
-    container_name: milvus-standalone
     image: milvusdb/milvus:v2.5.7
     command:
       - milvus
@@ -18,29 +16,32 @@ services:
       ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
       COMMON_STORAGETYPE: local
     volumes:
-      - ${HOME}/milvus-deploy/volumes/milvus:/var/lib/milvus
+      - wingdesk_vectors:/var/lib/milvus
       - ./embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
       - ./user.yaml:/milvus/configs/user.yaml
     ports:
-      - "19530:19530"
-      - "9091:9091"
+      - "127.0.0.1:19530:19530"
+      - "127.0.0.1:9091:9091"
     restart: unless-stopped
     healthcheck:
       test:
         - CMD-SHELL
         - curl -f localhost:9091/healthz
-      interval: 30s
+      interval: 10s
       start_period: 90s
       timeout: 20s
       retries: 3
 
   attu:
-    container_name: attu
+    profiles: [ui]
     image: zilliz/attu:v2.5.7
     environment:
-      MILVUS_URL: milvus-standalone:19530
+      MILVUS_URL: milvus:19530
     ports:
-      - "8000:3000"
+      - "127.0.0.1:8001:3000"
     depends_on:
       - milvus
     restart: unless-stopped
+
+volumes:
+  wingdesk_vectors:

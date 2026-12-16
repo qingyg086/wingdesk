@@ -8,9 +8,10 @@ import os
 import sys
 from pathlib import Path
 
-# 测试一律用固定时钟（2024-05-15 15:00），和 τ-bench 原始数据、一致性测试的标准答案对齐；
-# 不受 agent/.env 里 WINGDESK_CLOCK=live 的影响（MCP Server 子进程也会继承这个设置）
+# 每次测试使用独立的固定时钟和数据库。
+os.environ["MYSQL_DATABASE"] = "wingdesk_test"
 os.environ["WINGDESK_CLOCK"] = "fixed"
+os.environ["WINGDESK_LOCAL_HTTP"] = "0"
 
 # Ensure agent/ is always on sys.path regardless of how the test is invoked
 _root = str(Path(__file__).parent)
