@@ -85,7 +85,26 @@ Use the trash icon in the sidebar to permanently delete a conversation, its pend
 
 Read [the API and deployment guide](docs/operations.md), [tracing notes](eval/OBSERVABILITY.md) and [test guide](eval/README.md).
 
+## One-command demo
+
+Docker is the only requirement. No API key is needed.
+
+```bash
+git clone https://github.com/qingyg086/wingdesk.git && cd wingdesk
+docker compose -f docker-compose.demo.yml up --build
+```
+
+The first build downloads images and dependencies. When the log shows `Application startup complete`, open [localhost:8080](http://localhost:8080) and sign in with the prefilled demo account. The interface is in Chinese. Start with the first two suggestions on the home page: book a ticket, then try a refund that breaks the rules.
+
+**Model replies in the demo are scripted. No LLM is called.** Only the model and vector search are replaced. LangGraph orchestration, MCP tools, confirmation cards, MySQL transactions and business rule checks run the production code. The demo covers flight search, booking, orders, refunds, policy questions and handoff. Long-term memory, the policy cache and the Neo4j route graph are off.
+
+- Reset the data: `docker compose -f docker-compose.demo.yml down -v`
+- Port in use: prefix the start command with `WINGDESK_PORT=8090`
+- The demo account is public and the service listens on localhost only. Do not deploy it publicly.
+
 ## Quick start
+
+The steps below connect the real model and all services.
 
 ### Prerequisites
 

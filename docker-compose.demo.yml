@@ -1,0 +1,55 @@
+# 一键演示：docker compose -f docker-compose.demo.yml up --build
+# 只需要 Docker，不需要 API Key。模型回复为预设内容，工具、数据库和业务规则真实执行。
+# 只监听本机。账号和密码是公开的，不要部署到公网。
+name: wingdesk-demo
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: deploy/demo/Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    ports:
+      - "127.0.0.1:${WINGDESK_PORT:-8080}:5000"
+    environment:
+      WINGDESK_DEMO: "1"
+      WINGDESK_CLOCK: live
+      WINGDESK_LOCAL_HTTP: "1"
+      WINGDESK_WEB_DIST: front/web/dist
+      WINGDESK_PORT: ${WINGDESK_PORT:-8080}
+      DASHSCOPE_API_KEY: not-needed-in-demo      # 占位，演示模式不会调用百炼
+      MYSQL_HOST: mysql
+      MYSQL_USER: root
+      MYSQL_PASSWORD: wingdesk-demo
+      MYSQL_DATABASE: wingdesk
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5000/api/health', timeout=5)"]
+      interval: 5s
+      timeout: 6s
+      retries: 24
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: wingdesk-demo
+    healthcheck:
+      # 走 TCP 检查：初始化阶段的临时实例不监听网络，不会被误判为就绪。
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20

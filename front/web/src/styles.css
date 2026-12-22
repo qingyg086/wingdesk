@@ -107,7 +107,13 @@ summary::-webkit-details-marker { display: none; }
 .topbar-divider { color: #ccd3da; font-size: 12px; }
 .topbar h1 { margin: 0; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar-right { flex-shrink: 0; gap: 14px; }
+.demo-notice { flex-shrink: 0; display: flex; align-items: flex-start; justify-content: center; gap: 8px; margin: 0; padding: 8px 24px; border-bottom: 1px solid #efe5cb; background: #fdf9ee; color: #6b5a2b; font-size: 12px; line-height: 1.6; }
+.demo-steps { margin: 0 0 24px; padding: 10px 14px; border: 1px solid #e6d9b8; border-radius: 8px; background: #fdf9ee; }
+.demo-steps > span, .demo-steps button { font-size: 12px; color: #6b5a2b; }
+.demo-steps button { border-color: #dccb9d; background: #fff; }
+.demo-notice svg { width: 14px; height: 14px; flex-shrink: 0; margin-top: 3px; }
 .demo-badge { border: 1px solid #e2e7eb; background: #f8fafb; padding: 3px 8px; border-radius: 4px; font-size: 9px; color: #7a8791; }
+.demo-badge.scripted { border-color: #e6d9b8; background: #fdf9ee; color: #80692a; }
 .service-health { border: 0; padding: 5px 0; font-size: 10px; color: #6b7f89; background: transparent; display: flex; align-items: center; gap: 6px; }
 .service-health > span { width: 5px; height: 5px; border-radius: 50%; background: #8d9aa4; }
 .service-health.online > span { background: #419483; box-shadow: 0 0 0 3px #edf6f1; }

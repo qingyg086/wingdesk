@@ -10,12 +10,13 @@ sys.path.insert(0, AGENT_DIR)
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 
 from router import auth, chat
 from service.chat_service import close_agent_system, init_agent_system
 from core.mcp.mcp_manager import mcp_registry
-from core import clock
+from core import clock, demo
 from core.workflow.checkpoint_store import open_checkpointer
 from config import get_settings
 
@@ -72,8 +73,13 @@ async def health():
     """健康检查（readiness probe）：MCP 工具服务全部连通时返回 200，否则 503。"""
     mcp = await mcp_registry.check()           # 主动 ping，而不是读缓存的状态
     body = {"status": "ok" if mcp["healthy"] else "degraded", "clock": clock.mode(),
-            "now": clock.now_text(), "mcp": mcp}
+            "now": clock.now_text(), "mcp": mcp, "demo": demo.public_info()}
     return JSONResponse(body, status_code=200 if mcp["healthy"] else 503)
+
+
+# 演示镜像由后端直接提供构建好的网页，不用另起前端服务。必须放在所有 API 路由之后。
+if web_dist := os.getenv("WINGDESK_WEB_DIST"):
+    app.mount("/", StaticFiles(directory=web_dist, html=True), name="web")
 
 if __name__ == "__main__":
     import uvicorn

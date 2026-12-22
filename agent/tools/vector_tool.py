@@ -5,6 +5,7 @@ import os
 import time
 
 from langchain_core.tools import tool
+from core import demo
 from core.policy_retrieval import get_retriever
 from core.observability import event
 
@@ -28,10 +29,14 @@ def query_vector_db(query: str) -> str:
     返回带来源和小节的候选资料；必须确认条款直接回答了问题，不能把相关性当作事实依据。
     不能查询个人订单、退款进度或实时航班。资料不足时应追问必要条件或说明无法确认。
     """
-    mode = os.getenv('POLICY_RETRIEVAL_MODE', 'hybrid_rerank').strip().lower()
+    mode = 'demo_bm25' if demo.enabled() else os.getenv('POLICY_RETRIEVAL_MODE', 'hybrid_rerank').strip().lower()
     started = time.perf_counter()
     try:
-        retriever = get_retriever()
+        if demo.enabled():
+            from demo.retriever import get_memory_retriever
+            retriever = get_memory_retriever()
+        else:
+            retriever = get_retriever()
         degraded = False
         try:
             hits = retriever.search(query, mode, limit=3)
