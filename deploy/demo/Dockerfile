@@ -20,6 +20,8 @@ COPY app/ app/
 COPY data/airline/ data/airline/
 COPY deploy/demo/start.sh deploy/demo/start.sh
 COPY --from=web /web/dist front/web/dist
+# COPY 会保留本机的文件权限。只有本人可读的文件要放开，否则下面的普通用户读不到。
+RUN chmod -R a+rX agent app data deploy front
 RUN useradd --create-home wingdesk && mkdir -p data/runtime && chown wingdesk data/runtime
 USER wingdesk
 EXPOSE 5000
