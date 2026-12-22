@@ -3,7 +3,7 @@
 ## 从已有安装切换
 
 1. 暂停旧服务，保留原数据库和会话备份。新版本使用独立数据，不会自动迁入旧账户、订单或待确认请求。请勿把新服务指向旧数据库或旧 checkpoint。
-2. 按[快速开始](../README.zh-CN.md#快速开始)配置 `agent/.env`。使用空的 `MYSQL_DATABASE=wingdesk`、`CHECKPOINT_DB_PATH=data/runtime/wingdesk.sqlite3` 和 `WINGDESK_CLOCK=live`。数据库名称只能使用字母、数字或下划线。任何已存在业务表的普通数据库都会拒绝初始化。
+2. 按[完整部署](../README.zh-CN.md#完整部署)配置 `agent/.env`。使用空的 `MYSQL_DATABASE=wingdesk`、`CHECKPOINT_DB_PATH=data/runtime/wingdesk.sqlite3` 和 `WINGDESK_CLOCK=live`。数据库名称只能使用字母、数字或下划线。任何已存在业务表的普通数据库都会拒绝初始化。
 3. 运行一次 `python agent/database/demo_data.py rebase`。这一步包含建表和导入，不用先执行其他 MySQL 导入脚本。已有新库可用 `python agent/database/demo_data.py status` 查看航班覆盖范围，或运行 `roll` 补齐后续日期。测试库 `wingdesk_test` 和 `wingdesk_demo_test` 会被测试重建，不可存放业务数据。
 4. 从可信终端执行 `python agent/manage_account.py river` 为已有旅客档案开通登录。按提示两次输入 15 至 128 字符的密码。其他账户需独立开通。再次执行可重置密码，`python agent/manage_account.py river --disable` 可停用。两者均撤销该用户全部现存登录。对外没有按用户 ID 认领旅客档案的接口。
 5. 导入航线与政策，预热问答缓存，再启动 Web 服务。新图谱使用 `WingDeskAirport` 节点与 `WD_FLIGHT` 关系。导入脚本替换该标签的节点及其关系，请使用独立图数据库。政策向量按语料版本建集合，问答与偏好分别使用 `wingdesk_qa_v2`、`wingdesk_preferences_v2`。更新演示条款后同步编辑预置答案，运行 `python agent/database/import_airline_policy.py --invalidate-cache` 和 `python app/preload_cache.py`，重启服务。
