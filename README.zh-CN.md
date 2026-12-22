@@ -88,7 +88,27 @@ flowchart TB
 
 [接口和部署边界](docs/operations.md) · [追踪与排障](eval/OBSERVABILITY.md) · [工程测试](eval/README.md)
 
+## 一键演示
+
+只需要 Docker，不需要 API Key：
+
+```bash
+git clone https://github.com/qingyg086/wingdesk.git && cd wingdesk
+docker compose -f docker-compose.demo.yml up --build
+```
+
+首次构建需要下载镜像和依赖。日志出现 `Application startup complete` 后，打开 [localhost:8080](http://localhost:8080)，演示账号已填好，点「登录」即可。推荐先点首页的「订一张票」，再点「违规退票会被拒绝」。
+
+**演示模式里的模型回复是预设的，没有调用大模型。** 它只替换了大模型和向量检索，LangGraph 编排、MCP 工具、确认卡片、MySQL 事务和业务规则校验都是正式代码。支持查航班、订票、查订单、退票、政策问答和转人工，长期记忆、政策缓存和 Neo4j 航线图未启用。
+
+- 重置数据：`docker compose -f docker-compose.demo.yml down -v`
+- 端口被占用：在启动命令前加 `WINGDESK_PORT=8090`
+- 依赖下载慢：在启动命令前加 `PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple NPM_REGISTRY=https://registry.npmmirror.com`
+- 演示账号公开且只监听本机，不要部署到公网。
+
 ## 快速开始
+
+以下步骤接入真实模型和全部服务。
 
 ### 环境要求
 

@@ -1,0 +1,21 @@
+# 演示镜像的直接依赖，版本锁定在同目录的 requirements.txt。
+# 重新生成：uv pip compile deploy/demo/requirements.in --universal --python-version 3.11 -o deploy/demo/requirements.txt
+# 演示模式不连接 Milvus、Neo4j 和百炼，所以不含 neo4j、dashscope、langchain-milvus 等。
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+python-dotenv
+langchain
+langchain-core
+langchain-openai
+langchain-text-splitters
+langgraph
+langgraph-checkpoint-sqlite
+mcp
+langchain-mcp-adapters
+pymilvus>=2.6,<2.7
+redis
+pymysql
+DBUtils
+cryptography

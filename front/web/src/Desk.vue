@@ -50,9 +50,10 @@
     <main class="workspace" :inert="isMobile && navOpen">
       <header class="topbar">
         <div class="topbar-left"><button ref="menuRef" class="icon-button menu-button" aria-label="打开会话菜单" :aria-expanded="navOpen" aria-controls="sidebar" @click="openNav"><AppIcon name="menu" /></button><span class="workspace-label">服务工作台</span><span class="topbar-divider">/</span><h1>{{ current?.title === '新会话' ? '新的旅程' : current?.title }}</h1></div>
-        <div class="topbar-right"><span class="demo-badge">演示空间</span><button class="service-health" :class="health" :aria-label="`${healthLabel}，点击重新检查`" :disabled="health === 'checking'" @click="checkHealth"><span></span>{{ healthLabel }}</button></div>
+        <div class="topbar-right"><span class="demo-badge" :class="{ scripted: demo }">{{ demo ? '演示模式 · 预设回复' : '演示空间' }}</span><button class="service-health" :class="health" :aria-label="`${healthLabel}，点击重新检查`" :disabled="health === 'checking'" @click="checkHealth"><span></span>{{ healthLabel }}</button></div>
       </header>
 
+      <p v-if="demo" class="demo-notice" role="note"><AppIcon name="alert" /><span><strong>模型回复为预设内容，没有调用大模型。</strong>工具调用、确认流程、订单写入和规则校验均真实执行，响应时间不代表接入模型后的速度。</span></p>
       <div ref="scrollRef" class="conversation-scroll" @scroll.passive="onScroll">
         <div class="content-column">
           <section v-if="messages.length === 0" class="welcome">
@@ -69,6 +70,7 @@
               </div>
             </div>
 
+            <div v-if="demo" class="suggestion-row demo-steps"><span><AppIcon name="check" />推荐体验</span><button v-for="q in DEMO_STEPS" :key="q.label" :disabled="busy" @click="send(q.prompt)">{{ q.label }}<AppIcon name="arrow" /></button></div>
             <div class="section-heading"><h3>今天，有什么可以帮你？</h3><span>选择服务，开始对话</span></div>
             <div class="service-grid">
               <button v-for="service in SERVICES" :key="service.title" class="service-card" :class="service.tone" :disabled="busy" @click="send(service.prompt)"><div class="service-card-top"><span class="service-icon"><AppIcon :name="service.icon" /></span><AppIcon class="service-arrow" name="arrow" /></div><h4>{{ service.title }}</h4><p>{{ service.description }}</p><span class="service-card-action">{{ service.action }}<AppIcon name="chevron" /></span></button>
@@ -133,7 +135,7 @@ import { TOOL_LABELS, describeTool } from './i18n/zh'
 import { applyEvent, createEventParser, removeSession, restoreSessions, settleConfirmation, receiptText } from './chat'
 import type { Message, Session } from './chat'
 
-const props = defineProps<{ account: { name: string; initials: string; tier: string; nonce: string } }>()
+const props = defineProps<{ account: { name: string; initials: string; tier: string; nonce: string }; demo: boolean }>()
 const emit = defineEmits<{ logout: []; expired: [] }>()
 const API_URL = '/api/chat'
 const HEALTH_URL = '/api/health'
@@ -147,6 +149,11 @@ const QUICK_QUESTIONS = [
   { label: '托运行李额度', prompt: '金卡会员坐经济舱能免费托运几件行李？' },
   { label: '基础经济舱退票', prompt: '基础经济舱的票可以退吗？' },
   { label: '航班延误怎么办', prompt: '我的航班延误了，可以申请补偿吗？' },
+]
+const DEMO_STEPS = [
+  { label: '订一张票', prompt: '帮我订后天从纽约到西雅图的经济舱' },
+  { label: '违规退票会被拒绝', prompt: '帮我退掉订单 WD003A，行程有变' },
+  { label: '基础经济舱退票规则', prompt: '基础经济舱的票可以退吗？' },
 ]
 function newSession(): Session { return { id: `session_${crypto.randomUUID()}`, title: '新会话', messages: [], updatedAt: Date.now() } }
 function loadSessions(): Session[] {

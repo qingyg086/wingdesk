@@ -44,6 +44,7 @@ AGENT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path
 if AGENT_DIR not in sys.path:
     sys.path.insert(0, AGENT_DIR)
 
+from core import demo
 from core.identity import digest, transaction
 from database.import_airline import connect
 from core.workflow.graph_manager import AgentGraphManager          # noqa: E402
@@ -150,8 +151,11 @@ async def init_agent_system(checkpointer):
             milvus_api_key=settings.milvus_api_key,
             embedding_api_key=settings.dashscope_api_key,
         )
-        await memory.initialize()
-        await semantic_cache.initialize()
+        if demo.enabled():                   # 演示模式没有 Milvus，长期记忆和政策缓存保持关闭
+            await memory.short_term.initialize()
+        else:
+            await memory.initialize()
+            await semantic_cache.initialize()
         print("[OK] Agent 系统初始化完成！")
 
 

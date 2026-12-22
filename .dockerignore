@@ -1,0 +1,15 @@
+# 密钥和本地数据不能进镜像
+**/.env
+**/*.env.local
+.git
+data/runtime
+deploy/milvus/volumes
+
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
+**/.DS_Store
+**/*.tsbuildinfo
+agent/tests
+agent/scripts
