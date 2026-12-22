@@ -5,8 +5,8 @@
 <h1 align="center">翼枢 · WingDesk</h1>
 
 <p align="center">
-  <strong>航空公司多 Agent 智能客服</strong><br />
-  从查找航班到调整行程，每一步都由你掌握。
+  <strong>能真正办理订票和退改签的航空客服 Agent</strong><br />
+  模型负责理解，每一次写入都由用户确认、由代码校验。
 </p>
 
 <p align="center">
@@ -19,7 +19,46 @@
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
 <p align="center"><a href="https://github.com/qingyg086/wingdesk/releases/tag/v0.1.0">v0.1.0</a> · <a href="LICENSE">MIT License</a></p>
 
-翼枢 WingDesk 是一个航空公司的多 Agent 智能客服系统。用户可以用自然语言查航班、订票、改签、退票、咨询行李和退款政策、申请补偿。
+<p align="center">
+  <img src="docs/demo/wingdesk-demo.gif" alt="核对确认卡片后完成订票，随后一次违规退票被后端拒绝" width="860" />
+</p>
+<p align="center">
+  <a href="docs/demo/wingdesk-demo.mp4">观看完整视频（67 秒）</a> · <a href="#一键演示">一键演示</a> · <a href="#关键设计">关键设计</a> · <a href="#架构">架构</a>
+</p>
+<p align="center"><sub>动图和视频录自演示模式：模型回复为预设内容，工具、数据库和规则校验真实执行。</sub></p>
+
+让大模型查资料不难，让它改动订单和余额很难：模型可能误解用户、编造参数，断线重试还可能重复下单。翼枢 WingDesk 用一个完整的航空客服场景处理这些问题。用户用自然语言查航班、订票、改签、退票、咨询政策和申请补偿，系统保证：
+
+- **没有确认就没有写入。** 六类写操作都会暂停流程并弹出确认卡片，用户核对真实参数后才执行。
+- **模型判断错了也不会办错。** 行程、改签、退票和补偿资格由后端按订单与航班记录校验。
+- **重复提交不会重复办理。** 业务变更和回执在同一个事务内提交，重放时返回原结果。
+- **拿不到别人的数据。** 用户身份来自服务端会话，每个 Agent 只持有自己需要的工具。
+
+## 界面
+
+| 首页 | 下单前核对 |
+|---|---|
+| <img src="docs/demo/home.png" alt="首页，包含推荐体验和四类服务入口" /> | <img src="docs/demo/confirmation.png" alt="订票确认卡片，列出航班、乘客、行李和支付明细" /> |
+| **违规退票被后端拒绝** | **政策回答附原文和出处** |
+| <img src="docs/demo/refund-refused.png" alt="用户确认后，后端仍拒绝不符合条件的退票" /> | <img src="docs/demo/policy.png" alt="政策问答展示条款原文和出处" /> |
+
+## 一键演示
+
+只需要 Docker，不需要 API Key：
+
+```bash
+git clone https://github.com/qingyg086/wingdesk.git && cd wingdesk
+docker compose -f docker-compose.demo.yml up --build
+```
+
+首次构建需要下载镜像和依赖。日志出现 `Application startup complete` 后，打开 [localhost:8080](http://localhost:8080)，演示账号已填好，点「登录」即可。推荐先点首页的「订一张票」，再点「违规退票会被拒绝」。
+
+**演示模式里的模型回复是预设的，没有调用大模型。** 它只替换了大模型和向量检索，LangGraph 编排、MCP 工具、确认卡片、MySQL 事务和业务规则校验都是正式代码。支持查航班、订票、查订单、退票、政策问答和转人工，长期记忆、政策缓存和 Neo4j 航线图未启用。
+
+- 重置数据：`docker compose -f docker-compose.demo.yml down -v`
+- 端口被占用：在启动命令前加 `WINGDESK_PORT=8090`
+- 依赖下载慢：在启动命令前加 `PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple NPM_REGISTRY=https://registry.npmmirror.com`
+- 演示账号公开且只监听本机，不要部署到公网。
 
 ## 架构
 
@@ -77,36 +116,23 @@ flowchart TB
 
 每个专业 Agent 只拿到自己需要的工具和政策条款。只读 Agent 根本拿不到写工具。
 
-## 账户与交易
+## 关键设计
 
-- 旅客登录后由服务端会话提供身份。聊天接口拒收客户端传入的用户编号。
-- 「最近会话」支持永久删除单条会话，清理对话、待确认卡片与短期缓存，保留已办理的订单。
-- 同一会话通过进程内锁与 MySQL 命名锁串行执行。浏览器断开后，后台任务持锁至本轮结束。
-- 六类写入均使用确认卡片。LangGraph 恢复指定的中断，核对卡片参数后调用 MCP。
-- 行程衔接、改签、退票和补偿资格由后端按订单与航班记录校验，不依赖模型判断。每个订单最多补偿一次。
-- 业务变更和回执在同一个 InnoDB 事务内提交。操作编号唯一，重放相同操作可找回已有结果。不同用户或参数复用同一编号会被拒绝。
+| 问题 | 做法 | 代码 | 测试 |
+|---|---|---|---|
+| 模型未经同意就下单 | 写工具统一用 `interrupt()` 暂停，恢复时核对操作编号和卡片参数 | [hitl.py](agent/agents/hitl.py) | [test_graph.py](agent/tests/test_graph.py) |
+| 模型误判退改资格 | 行程衔接、改签、退票和补偿规则由后端校验，每个订单最多补偿一次 | [policy_rules.py](agent/core/policy_rules.py) | [test_policy_enforcement.py](agent/tests/test_policy_enforcement.py) |
+| 重复点击或断线后重复下单 | 操作编号唯一，回执与业务变更在同一个 InnoDB 事务内提交 | [mysql_backend.py](agent/backends/mysql_backend.py) | [test_operations.py](agent/tests/test_operations.py) |
+| 两人抢最后一个座位 | 行锁（`SELECT … FOR UPDATE`） | [mysql_backend.py](agent/backends/mysql_backend.py) | [test_operations.py](agent/tests/test_operations.py) |
+| 越权访问他人订单 | 服务端注入身份，拒收客户端传入的用户编号，MCP 工具校验订单归属 | [airline_server.py](agent/mcp_servers/airline_server.py) | [test_mcp_server.py](agent/tests/test_mcp_server.py) |
+| MCP 子进程崩溃 | 健康检查与自动重连。只读调用重试一次，写操作不自动重试 | [mcp_manager.py](agent/core/mcp/mcp_manager.py) | [test_mcp_resilience.py](agent/tests/test_mcp_resilience.py) |
+| 政策回答编造内容 | 模型只选择依据，程序展示条款原文 | [policy.py](agent/agents/policy.py) | [test_policy_agent.py](agent/tests/test_policy_agent.py) |
+
+同一会话通过进程内锁与 MySQL 命名锁串行执行。浏览器断开后，后台任务持锁至本轮结束。删除会话会清理对话、待确认卡片与短期缓存，保留已办理的订单和回执。
 
 [接口和部署边界](docs/operations.md) · [追踪与排障](eval/OBSERVABILITY.md) · [工程测试](eval/README.md)
 
-## 一键演示
-
-只需要 Docker，不需要 API Key：
-
-```bash
-git clone https://github.com/qingyg086/wingdesk.git && cd wingdesk
-docker compose -f docker-compose.demo.yml up --build
-```
-
-首次构建需要下载镜像和依赖。日志出现 `Application startup complete` 后，打开 [localhost:8080](http://localhost:8080)，演示账号已填好，点「登录」即可。推荐先点首页的「订一张票」，再点「违规退票会被拒绝」。
-
-**演示模式里的模型回复是预设的，没有调用大模型。** 它只替换了大模型和向量检索，LangGraph 编排、MCP 工具、确认卡片、MySQL 事务和业务规则校验都是正式代码。支持查航班、订票、查订单、退票、政策问答和转人工，长期记忆、政策缓存和 Neo4j 航线图未启用。
-
-- 重置数据：`docker compose -f docker-compose.demo.yml down -v`
-- 端口被占用：在启动命令前加 `WINGDESK_PORT=8090`
-- 依赖下载慢：在启动命令前加 `PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple NPM_REGISTRY=https://registry.npmmirror.com`
-- 演示账号公开且只监听本机，不要部署到公网。
-
-## 快速开始
+## 完整部署
 
 以下步骤接入真实模型和全部服务。
 

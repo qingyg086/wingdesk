@@ -5,8 +5,8 @@
 <h1 align="center">WingDesk · 翼枢</h1>
 
 <p align="center">
-  <strong>Multi-Agent Airline Customer Service</strong><br />
-  From finding a flight to changing a reservation, every step stays in your hands.
+  <strong>An airline support agent that can safely book, change and cancel</strong><br />
+  The model understands the request. Users confirm every write, and code checks it.
 </p>
 
 <p align="center">
@@ -19,7 +19,45 @@
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 <p align="center"><a href="https://github.com/qingyg086/wingdesk/releases/tag/v0.1.0">v0.1.0</a> · <a href="LICENSE">MIT License</a></p>
 
-WingDesk is a multi-agent customer service system for an airline. Users can search flights, book tickets, change or cancel reservations, ask about baggage and refund policies, and request compensation, all in natural language.
+<p align="center">
+  <img src="docs/demo/wingdesk-demo.gif" alt="A booking completes after the user reviews the confirmation card, then the backend refuses an ineligible refund" width="860" />
+</p>
+<p align="center">
+  <a href="docs/demo/wingdesk-demo.mp4">Watch the full video (67 s)</a> · <a href="#one-command-demo">Run the demo</a> · <a href="#key-design-decisions">Key design decisions</a> · <a href="#architecture">Architecture</a>
+</p>
+<p align="center"><sub>Recorded in demo mode: model replies are scripted, while tools, database and rule checks are real.</sub></p>
+
+Letting an LLM look things up is easy. Letting it change orders and balances is not: it can misread the user, invent arguments, or book twice after a dropped connection. WingDesk works through these problems in a complete airline support scenario. Users search flights, book, change, cancel, ask about policies and request compensation in natural language, and the system guarantees that:
+
+- **Nothing is written without confirmation.** All six write tools pause the graph and show a card with the real arguments.
+- **A wrong model decision cannot break the rules.** The backend checks itinerary, change, refund and compensation rules against order and flight records.
+- **Submitting twice does not execute twice.** The business change and its receipt commit in one transaction, and a replay returns the original result.
+- **Users only reach their own data.** Identity comes from the server session, and each agent holds only the tools it needs.
+
+## Screenshots
+
+| Home | Review before booking |
+|---|---|
+| <img src="docs/demo/home.png" alt="Home page with suggested demo steps and four services" /> | <img src="docs/demo/confirmation.png" alt="Booking confirmation card with flight, passenger, baggage and payment details" /> |
+| **Ineligible refund refused by the backend** | **Policy answers quote the source** |
+| <img src="docs/demo/refund-refused.png" alt="The backend refuses an ineligible refund even after the user confirms" /> | <img src="docs/demo/policy.png" alt="Policy answer showing the original clauses and their source" /> |
+
+## One-command demo
+
+Docker is the only requirement. No API key is needed.
+
+```bash
+git clone https://github.com/qingyg086/wingdesk.git && cd wingdesk
+docker compose -f docker-compose.demo.yml up --build
+```
+
+The first build downloads images and dependencies. When the log shows `Application startup complete`, open [localhost:8080](http://localhost:8080) and sign in with the prefilled demo account. The interface is in Chinese. Start with the first two suggestions on the home page: book a ticket, then try a refund that breaks the rules.
+
+**Model replies in the demo are scripted. No LLM is called.** Only the model and vector search are replaced. LangGraph orchestration, MCP tools, confirmation cards, MySQL transactions and business rule checks run the production code. The demo covers flight search, booking, orders, refunds, policy questions and handoff. Long-term memory, the policy cache and the Neo4j route graph are off.
+
+- Reset the data: `docker compose -f docker-compose.demo.yml down -v`
+- Port in use: prefix the start command with `WINGDESK_PORT=8090`
+- The demo account is public and the service listens on localhost only. Do not deploy it publicly.
 
 ## Architecture
 
@@ -77,32 +115,23 @@ flowchart TB
 
 Each specialist only gets the tools and the policy sections it needs. A read-only agent physically cannot call a write tool.
 
-## Identity and reliable writes
+## Key design decisions
 
-FastAPI resolves the passenger from a revocable session. A MySQL named lock serializes turns of the same conversation. Six write tools require a confirmation card. The graph resumes the matching interrupt and verifies its arguments. The backend checks itinerary, change, cancellation and compensation rules against order and flight records, so a wrong model decision cannot bypass them. Each operation ID, request digest and outcome is stored in the same transaction as the business changes.
+| Problem | Approach | Code | Tests |
+|---|---|---|---|
+| The model books without consent | Every write tool pauses with `interrupt()`. Resuming verifies the operation ID and card arguments | [hitl.py](agent/agents/hitl.py) | [test_graph.py](agent/tests/test_graph.py) |
+| The model misjudges eligibility | The backend checks itinerary, change, refund and compensation rules, with at most one compensation per order | [policy_rules.py](agent/core/policy_rules.py) | [test_policy_enforcement.py](agent/tests/test_policy_enforcement.py) |
+| Double clicks or dropped connections book twice | Unique operation IDs, with the receipt and business change in one InnoDB transaction | [mysql_backend.py](agent/backends/mysql_backend.py) | [test_operations.py](agent/tests/test_operations.py) |
+| Two users race for the last seat | Row locks (`SELECT … FOR UPDATE`) | [mysql_backend.py](agent/backends/mysql_backend.py) | [test_operations.py](agent/tests/test_operations.py) |
+| Access to another user's order | The server injects identity, client-supplied user IDs are rejected, and MCP tools check order ownership | [airline_server.py](agent/mcp_servers/airline_server.py) | [test_mcp_server.py](agent/tests/test_mcp_server.py) |
+| The MCP subprocess crashes | Health checks and automatic reconnect. Reads are retried once, writes never automatically | [mcp_manager.py](agent/core/mcp/mcp_manager.py) | [test_mcp_resilience.py](agent/tests/test_mcp_resilience.py) |
+| Made-up policy answers | The model only selects evidence, and the program shows the original clause | [policy.py](agent/agents/policy.py) | [test_policy_agent.py](agent/tests/test_policy_agent.py) |
 
-Use the trash icon in the sidebar to permanently delete a conversation, its pending confirmations and short-term cache. Completed bookings and transaction receipts are preserved.
+An in-process lock and a MySQL named lock serialize turns of the same conversation. If the browser disconnects, the background task holds the lock until the turn ends. Deleting a conversation removes its messages, pending cards and short-term cache, and keeps completed bookings and receipts.
 
 Read [the API and deployment guide](docs/operations.md), [tracing notes](eval/OBSERVABILITY.md) and [test guide](eval/README.md).
 
-## One-command demo
-
-Docker is the only requirement. No API key is needed.
-
-```bash
-git clone https://github.com/qingyg086/wingdesk.git && cd wingdesk
-docker compose -f docker-compose.demo.yml up --build
-```
-
-The first build downloads images and dependencies. When the log shows `Application startup complete`, open [localhost:8080](http://localhost:8080) and sign in with the prefilled demo account. The interface is in Chinese. Start with the first two suggestions on the home page: book a ticket, then try a refund that breaks the rules.
-
-**Model replies in the demo are scripted. No LLM is called.** Only the model and vector search are replaced. LangGraph orchestration, MCP tools, confirmation cards, MySQL transactions and business rule checks run the production code. The demo covers flight search, booking, orders, refunds, policy questions and handoff. Long-term memory, the policy cache and the Neo4j route graph are off.
-
-- Reset the data: `docker compose -f docker-compose.demo.yml down -v`
-- Port in use: prefix the start command with `WINGDESK_PORT=8090`
-- The demo account is public and the service listens on localhost only. Do not deploy it publicly.
-
-## Quick start
+## Full setup
 
 The steps below connect the real model and all services.
 
