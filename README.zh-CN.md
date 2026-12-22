@@ -83,6 +83,7 @@ flowchart TB
 - 「最近会话」支持永久删除单条会话，清理对话、待确认卡片与短期缓存，保留已办理的订单。
 - 同一会话通过进程内锁与 MySQL 命名锁串行执行。浏览器断开后，后台任务持锁至本轮结束。
 - 六类写入均使用确认卡片。LangGraph 恢复指定的中断，核对卡片参数后调用 MCP。
+- 行程衔接、改签、退票和补偿资格由后端按订单与航班记录校验，不依赖模型判断。每个订单最多补偿一次。
 - 业务变更和回执在同一个 InnoDB 事务内提交。操作编号唯一，重放相同操作可找回已有结果。不同用户或参数复用同一编号会被拒绝。
 
 [接口和部署边界](docs/operations.md) · [追踪与排障](eval/OBSERVABILITY.md) · [工程测试](eval/README.md)
@@ -145,6 +146,10 @@ cd front/web && npm ci && npm run dev
 ## 运行边界
 
 支付、补偿与人工转接尚未对接外部供应商。政策检索默认使用 BM25、向量召回、RRF 与重排，缓存只做精确匹配。会话状态保存在本地 SQLite，多主机运行前需要共享 checkpoint 存储。所有演示条款均为虚构。
+
+## 致谢
+
+航空工具接口和部分业务规则参考了 [τ-bench](https://github.com/sierra-research/tau-bench) 的 airline 场景（MIT 许可证）。许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 开源许可
 

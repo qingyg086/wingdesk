@@ -79,7 +79,7 @@ Each specialist only gets the tools and the policy sections it needs. A read-onl
 
 ## Identity and reliable writes
 
-FastAPI resolves the passenger from a revocable session. A MySQL named lock serializes turns of the same conversation. Six write tools require a confirmation card. The graph resumes the matching interrupt and verifies its arguments. Each operation ID, request digest and outcome is stored in the same transaction as the business changes.
+FastAPI resolves the passenger from a revocable session. A MySQL named lock serializes turns of the same conversation. Six write tools require a confirmation card. The graph resumes the matching interrupt and verifies its arguments. The backend checks itinerary, change, cancellation and compensation rules against order and flight records, so a wrong model decision cannot bypass them. Each operation ID, request digest and outcome is stored in the same transaction as the business changes.
 
 Use the trash icon in the sidebar to permanently delete a conversation, its pending confirmations and short-term cache. Completed bookings and transaction receipts are preserved.
 
@@ -143,6 +143,10 @@ Sign in at [localhost:5173](http://localhost:5173). Try “Show my reservations�
 ## Scope
 
 Payments, compensation and handoff are simulated. Retrieval uses BM25, dense vectors, reciprocal rank fusion and reranking. The cache defaults to exact matching. SQLite stores conversation checkpoints locally. Use shared checkpoint storage before scaling across hosts.
+
+## Acknowledgements
+
+The airline tool interface and parts of the business rules are adapted from the airline domain of [τ-bench](https://github.com/sierra-research/tau-bench) (MIT License). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 
