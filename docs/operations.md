@@ -8,6 +8,10 @@
 4. 从可信终端执行 `python agent/manage_account.py river` 为已有旅客档案开通登录。按提示两次输入 15 至 128 字符的密码。其他账户需独立开通。再次执行可重置密码，`python agent/manage_account.py river --disable` 可停用。两者均撤销该用户全部现存登录。对外没有按用户 ID 认领旅客档案的接口。
 5. 导入航线与政策，预热问答缓存，再启动 Web 服务。新图谱使用 `WingDeskAirport` 节点与 `WD_FLIGHT` 关系。导入脚本替换该标签的节点及其关系，请使用独立图数据库。政策向量按语料版本建集合，问答与偏好分别使用 `wingdesk_qa_v2`、`wingdesk_preferences_v2`。更新演示条款后同步编辑预置答案，运行 `python agent/database/import_airline_policy.py --invalidate-cache` 和 `python app/preload_cache.py`，重启服务。
 
+### 升级已有的 wingdesk 数据库
+
+退改和补偿校验新增 `flight_disruptions` 与 `compensations` 两张表。更新代码后，用有建表权限的账号运行一次 `python agent/database/demo_data.py roll` 补齐，可重复执行，原有数据不受影响。实时时钟模式下，后端启动后也会自动补齐。升级前尚未确认的退票和补偿卡片会失效，请重新发起。
+
 ## 网页与接口
 
 前后端使用同一源。开发时由 Vite 将 `/api` 代理到本地 5000 端口。仅本机测试可用 `WINGDESK_LOCAL_HTTP=1`。正式环境设为 `0`，通过 HTTPS 提供静态网页和 API，关闭 SSE 代理缓冲，限制受信代理和允许访问的主机名。不要开启任意跨域，也不要在代理日志中记录密码、Cookie、请求正文或会话头。

@@ -37,7 +37,7 @@ import pymysql
 sys.path.insert(0, str(Path(__file__).resolve().parent))         # import_airline
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # agent/（core.clock）
 
-from import_airline import DATA, DB_NAME, connect, import_all, schedule    # noqa: E402
+from import_airline import DATA, DB_NAME, connect, import_all, schedule, upgrade_schema    # noqa: E402
 from core import clock                                            # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -167,6 +167,7 @@ def roll(database: str | None = None, now: datetime | None = None, horizon: int 
     try:
         with conn.cursor(pymysql.cursors.DictCursor) as cur:
             cur.execute(f"USE {database}")
+            upgrade_schema(cur)
             cur.execute("SELECT flight_number, scheduled_departure_time_est AS dep, "
                         "scheduled_arrival_time_est AS arr FROM flights")
             sched = {r["flight_number"]: (r["dep"], r["arr"]) for r in cur.fetchall()}

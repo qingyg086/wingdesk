@@ -44,15 +44,26 @@ def connect():
     )
 
 
+def schema_statements():
+    lines = [ln for ln in SCHEMA.read_text(encoding="utf-8").splitlines()
+             if not ln.lstrip().startswith("--")]
+    return [stmt.strip() for stmt in "\n".join(lines).split(";") if stmt.strip()]
+
+
+def upgrade_schema(cur):
+    """给已有数据库补上后来新增的表（脚本里带 IF NOT EXISTS 的表），可重复执行。调用前先选中数据库。"""
+    for stmt in schema_statements():
+        if stmt.startswith("CREATE TABLE IF NOT EXISTS"):
+            cur.execute(stmt)
+
+
 def run_schema(cur, database=DB_NAME):
     """执行建表脚本。去掉 -- 注释行后按分号拆成单条语句（脚本里的字符串不含分号）。
     database 不是 wingdesk 时，把脚本里的库名替换掉（测试库用）。"""
     import re
     if not re.fullmatch(r"[a-zA-Z0-9_]{1,64}", database):
         raise ValueError("Invalid database name")
-    lines = [ln for ln in SCHEMA.read_text(encoding="utf-8").splitlines()
-             if not ln.lstrip().startswith("--")]
-    sql = "\n".join(lines)
+    sql = ";\n".join(schema_statements())
     if database != DB_NAME:
         sql = (sql.replace(f"CREATE DATABASE IF NOT EXISTS {DB_NAME} ", f"CREATE DATABASE IF NOT EXISTS {database} ")
                   .replace(f"USE {DB_NAME};", f"USE {database};"))
@@ -60,6 +71,7 @@ def run_schema(cur, database=DB_NAME):
         # Keep destructive setup out of both the production schema and regular imports.
         cur.execute(f"CREATE DATABASE IF NOT EXISTS {database} DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin")
         for table in ("auth_sessions", "auth_accounts", "auth_attempts", "write_operations",
+                      "compensations", "flight_disruptions",
                       "payment_history", "reservation_passengers", "reservation_flights", "reservations",
                       "flight_instances", "flights", "airports", "saved_passengers", "payment_methods", "users"):
             cur.execute(f"DROP TABLE IF EXISTS {database}.{table}")

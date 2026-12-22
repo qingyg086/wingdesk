@@ -88,8 +88,8 @@ def test_concurrent_attempts_share_limits(rw):
 
 def test_receipts_are_scoped(client, rw):
     first, second = "a"*32, "b"*32
-    rw.execute_write("river", first, "send_certificate", amount=60)
-    rw.execute_write("sky", second, "send_certificate", amount=60)
+    rw.execute_write("river", first, "cancel_reservation", reservation_id="WD001A", reason="change_of_plan")
+    rw.execute_write("sky", second, "cancel_reservation", reservation_id="WD002A", reason="change_of_plan")
     sign_in(client)
     assert client.get("/api/operations/" + first).json()["status"] == "committed"
     assert client.get("/api/operations/" + second).status_code == 404

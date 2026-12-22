@@ -5,6 +5,7 @@ arguments. They return a useful tool error so the agent can correct its call.
 """
 
 from collections import Counter
+from datetime import datetime, timedelta
 
 
 FREE_BAGS = {
@@ -13,6 +14,9 @@ FREE_BAGS = {
     "gold": {"basic_economy": 2, "economy": 3, "business": 3},
 }
 PAYMENT_LIMITS = {"certificate": 1, "credit_card": 1, "gift_card": 2}
+FREE_CANCEL_WINDOW = timedelta(hours=24)
+INSURED_REASONS = ("weather", "health")
+COMPENSATION_PER_PASSENGER = {"cancelled": 120, "delayed": 60}
 
 
 def expected_nonfree(total: int, membership: str, cabin: str, passengers: int) -> int:
@@ -76,4 +80,60 @@ def validate_baggage_update(user: dict, reservation: dict, args: dict, *, cabin:
         return (f"Error: nonfree_baggages must be {expected} for {n_people} passenger(s), "
                 f"membership={user['membership']}, cabin={effective_cabin}, total_baggages={total}; "
                 "baggage update was not executed. Recalculate payment and retry.")
+    return None
+
+
+def has_departed(leg: dict, now: datetime) -> bool:
+    return leg["status"] in ("flying", "landed") or leg["departure"] <= now
+
+
+def validate_itinerary(origin: str, destination: str, flight_type: str, legs: list[dict]) -> str | None:
+    """Legs must connect in order and match the origin, destination and trip type on the order."""
+    if origin == destination or flight_type not in ("one_way", "round_trip"):
+        return "Error: invalid origin, destination or trip type"
+    for previous, leg in zip(legs, legs[1:]):
+        if previous["destination"] != leg["origin"]:
+            return "Error: flights do not connect; each flight must depart from the previous arrival airport"
+        if leg["departure"] < previous["arrival"]:
+            return "Error: flights overlap; each flight must depart after the previous one arrives"
+    end = origin if flight_type == "round_trip" else destination
+    if legs[0]["origin"] != origin or legs[-1]["destination"] != end or (
+            flight_type == "round_trip" and destination not in [leg["destination"] for leg in legs[:-1]]):
+        return f"Error: flights do not match a {flight_type} trip from {origin} to {destination}"
+    return None
+
+
+def validate_flight_change(reservation: dict, flights: list[dict]) -> str | None:
+    """Basic economy may change cabin, but not flights."""
+    def key(items):
+        return [(f["flight_number"], f["date"]) for f in items]
+    if reservation["cabin"] == "basic_economy" and key(flights) != key(reservation["flights"]):
+        return "Error: basic economy flights cannot be changed; only a cabin upgrade is allowed"
+    return None
+
+
+def validate_cancellation(reservation: dict, legs: list[dict], reason: str | None, now: datetime) -> str | None:
+    """Only unused trips, and only on one of the grounds listed in the cancellation policy."""
+    if any(has_departed(leg, now) for leg in legs):
+        return "Error: part of this trip has already departed; transfer to a human agent"
+    if (now - datetime.fromisoformat(reservation["created_at"]) <= FREE_CANCEL_WINDOW
+            or reservation["cabin"] == "business"
+            or any(leg["status"] == "cancelled" for leg in legs)
+            or (reservation["insurance"] == "yes" and reason in INSURED_REASONS)):
+        return None
+    return ("Error: not eligible for cancellation. It requires booking within 24 hours, an airline-cancelled flight, "
+            "business class, or travel insurance with a weather or health reason")
+
+
+def validate_compensation(user: dict, reservation: dict, disruptions: set[str], amount) -> str | None:
+    """disruptions: kinds of disruption this order qualifies for, established from flight records."""
+    if not (user["membership"] in ("silver", "gold") or reservation["insurance"] == "yes"
+            or reservation["cabin"] == "business"):
+        return "Error: not eligible for compensation; requires silver/gold membership, insurance or business class"
+    if not disruptions:
+        return ("Error: no compensable disruption on this order. A cancelled flight qualifies directly; "
+                "a delayed flight qualifies only after the order was changed or cancelled because of it")
+    expected = max(COMPENSATION_PER_PASSENGER[kind] for kind in disruptions) * len(reservation["passengers"])
+    if amount != expected:
+        return f"Error: compensation for this order must be exactly {expected}"
     return None

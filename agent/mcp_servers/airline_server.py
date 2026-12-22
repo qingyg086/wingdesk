@@ -67,6 +67,7 @@ async def owns(reservation_id: str, user_id: str) -> bool:
 
 # ------------------------------------------------------------------ 参数类型
 Cabin = Literal["basic_economy", "economy", "business"]
+CancelReason = Literal["change_of_plan", "airline_cancelled", "weather", "health", "other"]
 Number = Union[int, float]          # 用 int|float 而不是 float：传 100 时保持整数 100，否则会变成 100.0
 UserId = Annotated[str, Field(description="当前登录用户的 ID。由系统根据登录态自动注入，调用时无需也无法指定。")]
 ResId = Annotated[str, Field(description="The reservation ID, such as 'WD001A'.")]
@@ -214,17 +215,25 @@ async def update_reservation_baggages(
 
 
 @mcp.tool()
-async def cancel_reservation(reservation_id: ResId, user_id: UserId) -> str:
-    """Cancel the whole reservation."""
+async def cancel_reservation(
+    reservation_id: ResId,
+    reason: Annotated[CancelReason, Field(description="The reason the user gave. Ask if they have not given one. "
+                                                      "Never suggest a reason that would make the order eligible.")],
+    user_id: UserId,
+) -> str:
+    """Cancel the whole reservation. The server checks eligibility and refuses ineligible orders."""
     return await write("cancel_reservation", user_id,
-                       reservation_id=reservation_id)
+                       reservation_id=reservation_id,
+                       reason=reason)
 
 
 @mcp.tool()
-async def send_certificate(user_id: UserId,
+async def send_certificate(reservation_id: ResId, user_id: UserId,
                            amount: Annotated[Number, Field(description="Certificate amount to send.")]) -> str:
-    """Send a certificate to a user. Be careful!"""
+    """Send a compensation certificate for a disrupted reservation, at most once per reservation. The server checks
+    eligibility, the disruption and the exact amount."""
     return await write("send_certificate", user_id,
+                       reservation_id=reservation_id,
                        amount=amount)
 
 

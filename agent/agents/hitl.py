@@ -31,6 +31,10 @@ _ENUMS = json.loads((Path(__file__).resolve().parents[2] / "data" / "airline" / 
                     .read_text(encoding="utf-8"))
 
 
+_CANCEL_REASONS = {"change_of_plan": "行程变更", "airline_cancelled": "航司取消航班", "weather": "天气原因",
+                   "health": "健康原因", "other": "其他"}
+
+
 def _zh(category: str, value: Any) -> str:
     return _ENUMS.get(category, {}).get(value, str(value))
 
@@ -61,9 +65,10 @@ def summarize(action: str, a: dict) -> str:
         return (f"修改订单 {a.get('reservation_id')} 的托运行李：共 {a.get('total_baggages')} 件，"
                 f"其中付费 {a.get('nonfree_baggages')} 件\n支付方式：{a.get('payment_id')}")
     if action == "cancel_reservation":
-        return f"取消订单 {a.get('reservation_id')}（整单取消，款项按原支付方式退回）"
+        return (f"取消订单 {a.get('reservation_id')}（整单取消，款项按原支付方式退回）\n"
+                f"取消原因：{_CANCEL_REASONS.get(a.get('reason'), '未说明')}")
     if action == "send_certificate":
-        return f"向您的账户发放旅行代金券 ${a.get('amount')}"
+        return f"为订单 {a.get('reservation_id')} 发放补偿：旅行代金券 ${a.get('amount')}"
     return f"{action}：{json.dumps(a, ensure_ascii=False)}"
 
 

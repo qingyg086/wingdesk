@@ -166,6 +166,26 @@ CREATE TABLE write_operations (
     FOREIGN KEY (user_id) REFERENCES users(user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
+-- 订单改签或取消时受影响的航段。改签会替换 reservation_flights，这里保留补偿依据。
+CREATE TABLE IF NOT EXISTS flight_disruptions (
+    reservation_id CHAR(6)     NOT NULL,
+    flight_number  VARCHAR(8)  NOT NULL,
+    date           DATE        NOT NULL,
+    kind           VARCHAR(16) NOT NULL COMMENT 'delayed / cancelled',
+    PRIMARY KEY (reservation_id, flight_number, date),
+    CONSTRAINT fk_fd_res FOREIGN KEY (reservation_id) REFERENCES reservations (reservation_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+-- 每个订单最多补偿一次，由主键保证。
+CREATE TABLE IF NOT EXISTS compensations (
+    reservation_id CHAR(6)       NOT NULL,
+    payment_id     VARCHAR(32)   NOT NULL,
+    amount         DECIMAL(10,2) NOT NULL,
+    PRIMARY KEY (reservation_id),
+    CONSTRAINT fk_comp_res FOREIGN KEY (reservation_id) REFERENCES reservations (reservation_id),
+    CONSTRAINT fk_comp_pm  FOREIGN KEY (payment_id) REFERENCES payment_methods (payment_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
 CREATE TABLE auth_accounts (
     user_id VARCHAR(32) PRIMARY KEY,
     password_hash VARCHAR(200) NOT NULL,

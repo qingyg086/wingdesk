@@ -15,7 +15,8 @@ MySQLBackend：航空业务后端，读写 MySQL 的 wingdesk 库。
 import copy
 import hashlib
 from collections import Counter
-from core.policy_rules import validate_booking, validate_baggage_update
+from core.policy_rules import (validate_baggage_update, validate_booking, validate_cancellation,
+                               validate_compensation, validate_flight_change, validate_itinerary, has_departed)
 import json
 import os
 import random
@@ -56,6 +57,12 @@ def _iso(v):
 
 def _next_day(date: str) -> str:
     return (datetime.strptime(date, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+
+
+def _at(day, clock_time: str) -> datetime:
+    """航班日期 + 计划时刻。时刻带 "+1" 表示次日。"""
+    t = datetime.strptime(clock_time.removesuffix("+1"), "%H:%M:%S").time()
+    return datetime.combine(day, t) + timedelta(days=clock_time.endswith("+1"))
 
 
 def _dec(v) -> Decimal:
@@ -334,8 +341,6 @@ class MySQLBackend(AirlineBackend):
 
     def _apply(self, cur, user_id, action, params):
         if action == "send_certificate":
-            if not 0 < params["amount"] <= 600:
-                return "Error: invalid amount"
             return self._send_certificate(cur, user_id, **params)
         if action == "book_reservation":
             return self._book_reservation(cur, user_id, **params)
@@ -352,6 +357,43 @@ class MySQLBackend(AirlineBackend):
                 return "Error: cannot remove baggage"
         return getattr(self, "_" + action)(cur, reservation=order, **params)
 
+    def _lock_legs(self, cur, *itineraries):
+        """Lock every flight instance involved, in primary-key order, and return its live status and times."""
+        keys = sorted({(f["flight_number"], f["date"]) for flights in itineraries for f in flights
+                       if _valid_date(f["date"])})
+        if not keys:
+            return {}
+        rows = self._q(cur, f"""
+            SELECT fi.flight_number, fi.date, fi.status, fi.actual_departure_time_est,
+                   fi.estimated_departure_time_est, f.origin, f.destination,
+                   f.scheduled_departure_time_est, f.scheduled_arrival_time_est
+            FROM flight_instances fi JOIN flights f ON f.flight_number = fi.flight_number
+            WHERE (fi.flight_number, fi.date) IN ({", ".join(["(%s,%s)"] * len(keys))})
+            ORDER BY fi.flight_number, fi.date FOR UPDATE OF fi""", *[v for key in keys for v in key])
+        legs = {}
+        for x in rows:
+            departure = _at(x["date"], x["scheduled_departure_time_est"])
+            legs[x["flight_number"], _iso(x["date"])] = {
+                "flight_number": x["flight_number"], "date": _iso(x["date"]), "status": x["status"],
+                "origin": x["origin"], "destination": x["destination"],
+                "departure": x["actual_departure_time_est"] or x["estimated_departure_time_est"] or departure,
+                "scheduled_departure": departure,
+                "arrival": _at(x["date"], x["scheduled_arrival_time_est"])}
+        return legs
+
+    @staticmethod
+    def _itinerary(legs, flights):
+        """Planned times of an itinerary. Delays do not make an already booked connection invalid."""
+        return [{**leg, "departure": leg["scheduled_departure"]}
+                for leg in (legs[f["flight_number"], f["date"]] for f in flights)]
+
+    def _record_disruptions(self, cur, reservation_id, legs):
+        for leg in legs:
+            if leg["status"] in ("delayed", "cancelled"):
+                cur.execute("INSERT IGNORE INTO flight_disruptions (reservation_id, flight_number, date, kind) "
+                            "VALUES (%s,%s,%s,%s)",
+                            (reservation_id, leg["flight_number"], leg["date"], leg["status"]))
+
     def _inventory(self, cur, passengers, old=None, new=None):
         """Net old/new seat counts in a deterministic locking order."""
         changes = Counter()
@@ -363,6 +405,12 @@ class MySQLBackend(AirlineBackend):
             if delta:
                 assert cabin in CABINS
                 col = "seats_" + cabin
+                if delta > 0:
+                    # Sales close on the day of departure and seat counts are cleared: nothing to give back.
+                    row = self._q1(cur, "SELECT status FROM flight_instances WHERE flight_number=%s AND date=%s "
+                                        "FOR UPDATE", fn, day)
+                    if row and row["status"] != "available":
+                        continue
                 cur.execute(f"UPDATE flight_instances SET {col}={col}+%s WHERE flight_number=%s "
                             f"AND date=%s AND status='available' AND {col}+%s >= 0", (delta, fn, day, delta))
                 if cur.rowcount != 1:
@@ -398,6 +446,7 @@ class MySQLBackend(AirlineBackend):
             "insurance": insurance,
         }
 
+        legs = self._lock_legs(cur, flights)
         total_price = 0
         for flight in reservation["flights"]:
             fn = flight["flight_number"]
@@ -415,6 +464,10 @@ class MySQLBackend(AirlineBackend):
             flight["origin"] = base["origin"]
             flight["destination"] = base["destination"]
             total_price += flight["price"] * len(passengers)
+
+        error = validate_itinerary(origin, destination, flight_type, self._itinerary(legs, flights))
+        if error:
+            return error
 
         if insurance == "yes":
             total_price += 18 * len(passengers)
@@ -460,7 +513,16 @@ class MySQLBackend(AirlineBackend):
             return f"Error: invalid cabin {cabin}"
         if not flights:
             return "Error: empty itinerary"
+        error = validate_flight_change(reservation, flights)
+        if error:
+            return error
         n_pax = len(reservation["passengers"])
+        legs = self._lock_legs(cur, reservation["flights"], flights)
+        kept = {(f["flight_number"], f["date"]) for f in flights}
+        dropped = [legs[key] for f in reservation["flights"]
+                   if (key := (f["flight_number"], f["date"])) not in kept]
+        if any(has_departed(leg, clock.now()) for leg in dropped):
+            return "Error: a flight that has already departed cannot be changed"
 
         total_price = 0
         flights = copy.deepcopy(flights)
@@ -490,6 +552,10 @@ class MySQLBackend(AirlineBackend):
             flight["origin"] = base["origin"]
             flight["destination"] = base["destination"]
             total_price += flight["price"] * n_pax
+        error = validate_itinerary(reservation["origin"], reservation["destination"], reservation["flight_type"],
+                                   self._itinerary(legs, flights))
+        if error:
+            return error
         total_price -= sum(f["price"] for f in reservation["flights"]) * n_pax
 
         pm = self._active_payment(cur, reservation["user_id"], payment_id)
@@ -505,6 +571,7 @@ class MySQLBackend(AirlineBackend):
                         (_dec(total_price), payment_id))
         if not self._inventory(cur, n_pax, reservation, {"flights": flights, "cabin": cabin}):
             return "Error: seats no longer available"
+        self._record_disruptions(cur, reservation_id, dropped)
         cur.execute("UPDATE reservations SET cabin=%s WHERE reservation_id=%s", (cabin, reservation_id))
         reservation["cabin"] = cabin
         cur.execute("DELETE FROM reservation_flights WHERE reservation_id=%s", (reservation_id,))
@@ -548,10 +615,15 @@ class MySQLBackend(AirlineBackend):
             reservation["payment_history"].append({"payment_id": payment_id, "amount": total_price})
         return json.dumps(reservation)
 
-    def _cancel_reservation(self, cur, reservation, reservation_id) -> str:
+    def _cancel_reservation(self, cur, reservation, reservation_id, reason=None) -> str:
+        legs = list(self._lock_legs(cur, reservation["flights"]).values())
+        error = validate_cancellation(reservation, legs, reason, clock.now())
+        if error:
+            return error
+        self._record_disruptions(cur, reservation_id, legs)
         # 冲正：对每一笔历史支付追加一条金额相反的记录。
         if not self._inventory(cur, len(reservation["passengers"]), old=reservation):
-            return "Error: scheduled departure has passed; contact support"
+            return "Error: seat inventory could not be updated"
         refunds = [{"payment_id": p["payment_id"], "amount": -p["amount"]}
                    for p in reservation["payment_history"]]
         for r in refunds:
@@ -563,9 +635,21 @@ class MySQLBackend(AirlineBackend):
         reservation["status"] = "cancelled"
         return json.dumps(reservation)
 
-    def _send_certificate(self, cur, user_id, amount) -> str:
-        if not self._q1(cur, "SELECT 1 FROM users WHERE user_id=%s FOR UPDATE", user_id):
-            return "Error: user not found"
+    def _send_certificate(self, cur, user_id, reservation_id, amount) -> str:
+        user = self._load_user(cur, user_id, lock=True)
+        order = self._load_reservation(cur, reservation_id, lock=True)
+        if not order or order["user_id"] != user_id:
+            return "Error: reservation not found"
+        if self._q1(cur, "SELECT 1 FROM compensations WHERE reservation_id=%s FOR UPDATE", reservation_id):
+            return "Error: this order has already been compensated"
+        kinds = {x["kind"] for x in self._q(
+            cur, "SELECT kind FROM flight_disruptions WHERE reservation_id=%s", reservation_id)}
+        if order["status"] == "active":
+            kinds |= {"cancelled" for leg in self._lock_legs(cur, order["flights"]).values()
+                      if leg["status"] == "cancelled"}
+        error = validate_compensation(user, order, kinds, amount)
+        if error:
+            return error
         payment_id = self._new_certificate_id(cur, user_id)
         if payment_id is None:
             return "Error: no certificate id available"
@@ -573,6 +657,8 @@ class MySQLBackend(AirlineBackend):
                        user_id)["n"]
         cur.execute("INSERT INTO payment_methods (payment_id, user_id, seq, source, amount) "
                     "VALUES (%s,%s,%s,'certificate',%s)", (payment_id, user_id, seq, _dec(amount)))
+        cur.execute("INSERT INTO compensations (reservation_id, payment_id, amount) VALUES (%s,%s,%s)",
+                    (reservation_id, payment_id, _dec(amount)))
         return f"Certificate {payment_id} added to user {user_id} with amount {amount}."
 
     # ============================================================== 写库小工具
