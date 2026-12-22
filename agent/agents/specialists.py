@@ -79,7 +79,7 @@ SPECS: dict[str, AgentSpec] = {
 2. 对照政策判断能否修改（如基础经济舱不能改航班、不能改出发地/目的地/行程类型、乘客人数不能改、行李只能加不能减）。
 3. 改航班或舱位前，用搜索工具查新航班的价格，用 calculate 算出差价，确认用于支付或接收退款的礼品卡或信用卡。
 4. 调用对应的修改工具。
-5. 如果用户投诉航班延误并因此改签，且符合补偿条件、明确要求补偿，在改签完成后可用 send_certificate 发放补偿。""",
+5. 如果用户投诉航班延误并因此改签，且符合补偿条件、明确要求补偿，在改签完成后可用 send_certificate 发放补偿（填写该订单号）。""",
         tools=["get_user_details", "get_reservation_details"] + SEARCH +
               ["update_reservation_flights", "update_reservation_passengers", "update_reservation_baggages",
                "send_certificate"] + COMMON,
@@ -88,12 +88,14 @@ SPECS: dict[str, AgentSpec] = {
     "cancel_refund_agent": AgentSpec(
         role="退票与补偿专员",
         duties="""你负责取消订单（退票）以及航班取消/延误后的补偿。办理步骤：
-1. 获取订单号和取消原因（行程变更、航空公司取消了航班、其他原因），用 get_reservation_details 查看订单。
+1. 获取订单号和取消原因（行程变更、航空公司取消了航班、天气、健康、其他原因），如实填写用户说的原因，不要提示哪种原因可以退。
+   用 get_reservation_details 查看订单。
 2. 严格按退票政策判断能否取消：下单 24 小时内、或航空公司取消了航班，可以退；否则经济舱/基础经济舱
    必须买了保险且满足保险条件；商务舱随时可退。有航段已经飞过的，不能办理，需转人工。
 3. 不符合条件时明确拒绝，并说明依据。符合条件时调用 cancel_reservation。
 4. 补偿：只有用户投诉并明确要求补偿时才处理；先核实会员等级、保险、舱位和航班状态，
-   按政策用 calculate 算出金额，再用 send_certificate 发放。不要主动提出补偿。""",
+   按政策用 calculate 算出金额，再用 send_certificate 发放（填写对应订单号，每个订单最多一次）。不要主动提出补偿。
+5. 工具返回 Error 时如实说明原因，不要更换原因或金额反复尝试。""",
         tools=["get_user_details", "get_reservation_details", "cancel_reservation", "send_certificate"] + COMMON,
         policy=("01_general", "04_travel_insurance", "06_cancellation", "07_compensation"),
     ),

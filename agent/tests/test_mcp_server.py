@@ -99,7 +99,7 @@ async def test_reservation_ownership(fresh_db):
         text, _ = await h.call("get_reservation_details", {"reservation_id": SKY_RES}, user=RIVER)
         assert text == "Error: user not found"
         confirmed_operation.set("a"*32)
-        text, _ = await h.call("cancel_reservation", {"reservation_id": SKY_RES}, user=RIVER)
+        text, _ = await h.call("cancel_reservation", {"reservation_id": SKY_RES, "reason": "other"}, user=RIVER)
         assert text == "Error: reservation not found"
         text, _ = await h.call("get_reservation_details", {"reservation_id": SKY_RES}, user=SKY)
         assert '"status": "cancelled"' not in text                        # 别人的订单没有被取消
@@ -120,9 +120,11 @@ async def test_single_subprocess_for_many_calls(fresh_db):
 @pytest.mark.asyncio
 async def test_write_tool_through_mcp(fresh_db):
     """写工具走完整链路：发代金券给当前用户（模型传的 user_id 被忽略）。"""
+    with fresh_db._tx() as cur:
+        cur.execute("UPDATE flight_instances SET status='cancelled' WHERE flight_number='WD101' AND date='2026-04-20'")
     async with Harness() as h:
-        text, _ = await h.call("send_certificate", {"amount": 100}, user=RIVER)
+        text, _ = await h.call("send_certificate", {"reservation_id": RIVER_RES, "amount": 120}, user=RIVER)
         assert "invalid confirmed operation" in text
         confirmed_operation.set("b"*32)
-        text, _ = await h.call("send_certificate", {"user_id": SKY, "amount": 100}, user=RIVER)
+        text, _ = await h.call("send_certificate", {"user_id": SKY, "reservation_id": RIVER_RES, "amount": 120}, user=RIVER)
         assert text.startswith("Certificate certificate_") and f"user {RIVER}" in text

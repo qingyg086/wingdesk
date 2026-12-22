@@ -13,6 +13,7 @@ python -m pytest agent/tests/test_identity.py agent/tests/test_operations.py -q
 
 - [身份与接口](../agent/tests/test_identity.py)覆盖重放旧会话、账号停用、限流、跨用户访问以及从登录到订单回执的完整链路。
 - [写操作](../agent/tests/test_operations.py)覆盖并发确认、断开连接后重放、回滚、抢最后一个座位和六类操作去重。
+- [业务规则](../agent/tests/test_policy_enforcement.py)绕过模型直接提交写操作，覆盖行程、改签、退票和补偿资格，并核对被拒绝的请求没有改动数据。
 - [会话删除](../agent/tests/test_session_delete.py)验证跨用户隔离、删除后重启、旧卡片失效及部分失败后的重试。需要本机 Redis 的 15 号测试库。
 - [状态图](../agent/tests/test_graph.py)和[流式服务](../agent/tests/test_chat_service.py)覆盖重启恢复、过期卡片和客户端断线。
 - [服务追踪说明](OBSERVABILITY.md)介绍如何按 trace_id 排查问题。

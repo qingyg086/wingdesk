@@ -35,7 +35,7 @@ def test_concurrent_replay_then_new_connection(rw):
     assert submit(MySQLBackend("wingdesk_test")) == outcomes[0]
     assert "conflict" in rw.execute_write("sky", key, "book_reservation", **book("sky"))
     assert "conflict" in rw.execute_write("river", key, "book_reservation", **dict(book(), insurance="yes"))
-    assert "conflict" in rw.execute_write("river", key, "send_certificate", amount=50)
+    assert "conflict" in rw.execute_write("river", key, "send_certificate", reservation_id="WD001A", amount=60)
 
 
 def test_last_seat_two_accounts(rw):
@@ -82,7 +82,9 @@ def test_all_actions_replay_once(rw):
     apply("cancel_reservation", reservation_id=rid)
     assert "cancelled" in rw.execute_write("river", uuid4().hex, "cancel_reservation", reservation_id=rid)
     assert balance(rw) == 600 and seats(rw) == before
-    apply("send_certificate", amount=60)
+    with rw._tx() as cur:
+        cur.execute("UPDATE flight_instances SET status='cancelled' WHERE flight_number='WD101' AND date='2026-04-20'")
+    apply("send_certificate", reservation_id="WD001A", amount=120)
     assert rw.get_user_details("river").count('"source": "certificate"') == 1
 
 
