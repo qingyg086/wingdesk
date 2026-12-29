@@ -17,22 +17,18 @@
 </p>
 
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
-<p align="center"><a href="https://github.com/qingyg086/wingdesk/releases/tag/v0.1.0">v0.1.0</a> · <a href="LICENSE">MIT License</a></p>
+<p align="center"><a href="https://github.com/qingyg086/wingdesk/releases/tag/v0.2.0">v0.2.0</a> · <a href="LICENSE">MIT License</a></p>
 
 <p align="center">
-  <img src="docs/demo/wingdesk-demo.gif" alt="A booking completes after the user reviews the confirmation card, then the backend refuses an ineligible refund" width="860" />
+  <img src="docs/demo/flight-and-policy.gif" alt="Comparing Beijing to Shanghai flights, checking connection rules and estimating fees for two passengers" width="860" />
 </p>
 <p align="center">
-  <a href="docs/demo/wingdesk-demo.mp4">Watch the full video (67 s)</a> · <a href="#one-command-demo">Run the demo</a> · <a href="#key-design-decisions">Key design decisions</a> · <a href="#architecture">Architecture</a>
+  <a href="#one-command-demo">Run the demo</a> · <a href="https://github.com/qingyg086/wingdesk/releases/download/v0.2.0/WingDesk-v0.2.0.mp4">Download the walkthrough (20 s)</a> · <a href="docs/demo/wingdesk-demo.mp4">Booking and refunds (67 s)</a> · <a href="#key-design-decisions">Key design decisions</a> · <a href="#architecture">Architecture</a>
 </p>
-<p align="center"><sub>Recorded in demo mode: model replies are scripted, while tools, database and rule checks are real.</sub></p>
 
-Letting an LLM look things up is easy. Letting it change orders and balances is not: it can misread the user, invent arguments, or book twice after a dropped connection. WingDesk works through these problems in a complete airline support scenario. Users search flights, book, change, cancel, ask about policies and request compensation in natural language, and the system guarantees that:
+A search for Beijing to Shanghai covers four airport pairs. Compare fares and departure times, then check the exact airports, flight and charges on a confirmation card. The flight board and chat share inventory. The policy guide and the assistant cite the same documents.
 
-- **Nothing is written without confirmation.** All six write tools pause the graph and show a card with the real arguments.
-- **A wrong model decision cannot break the rules.** The backend checks itinerary, change, refund and compensation rules against order and flight records.
-- **Submitting twice does not execute twice.** The business change and its receipt commit in one transaction, and a replay returns the original result.
-- **Users only reach their own data.** Identity comes from the server session, and each agent holds only the tools it needs.
+The demo uses scripted replies while running the actual tools, database transactions and rule checks. All flights and transactions are simulated.
 
 ## Domestic flight board
 
@@ -52,13 +48,18 @@ Open **政策指南** to search 119 sections across 29 simulated policy document
 
 The estimator shares the booking service’s fee calculations. Two economy passengers booked by a regular member with three checked bags and insurance owe an extra USD 71, excluding airfare. Estimates do not place orders. Scripted chat supports single-passenger bookings only.
 
-## Screenshots
+<details>
+<summary>See booking, refund checks and policy citations</summary>
+
+![A confirmed booking followed by an ineligible refund request](docs/demo/wingdesk-demo.gif)
 
 | Home | Review before booking |
 |---|---|
 | <img src="docs/demo/home.png" alt="Home page with suggested demo steps and four services" /> | <img src="docs/demo/confirmation.png" alt="Booking confirmation card with flight, passenger, baggage and payment details" /> |
 | **Ineligible refund refused by the backend** | **Policy answers quote the source** |
 | <img src="docs/demo/refund-refused.png" alt="The backend refuses an ineligible refund even after the user confirms" /> | <img src="docs/demo/policy.png" alt="Policy answer showing the original clauses and their source" /> |
+
+</details>
 
 ## One-command demo
 
@@ -69,7 +70,12 @@ git clone https://github.com/qingyg086/wingdesk.git && cd wingdesk
 docker compose -f docker-compose.demo.yml up --build
 ```
 
-The first build downloads images and dependencies. When the log shows `Application startup complete`, open [localhost:8080](http://localhost:8080) and sign in with the prefilled demo account. The interface is in Chinese. Start with the first two suggestions on the home page: book a ticket, then try a refund that breaks the rules.
+The first build downloads images and dependencies. When the log shows `Application startup complete`, open [localhost:8080](http://localhost:8080) and sign in with the prefilled demo account. The interface is in Chinese.
+
+1. In **国内航班**, compare Beijing and Shanghai departures. Select a flight and check the booking card before confirming.
+2. In a new chat, paste “明天北京到上海有哪些直飞航班？” and then “帮我订第二班经济舱” to book the second option in economy.
+3. In **政策指南**, search for 中转. Ask “中转行李可以直挂吗？” in chat and compare the cited clause with the guide.
+4. Choose **违规退票会被拒绝** on the home page to see how the backend handles an ineligible refund.
 
 **Model replies in the demo are scripted. No LLM is called.** Only the model and vector search are replaced. LangGraph orchestration, MCP tools, confirmation cards, MySQL transactions and business rule checks run the production code. The demo covers flight search, booking, orders, refunds, policy questions and handoff. Long-term memory, the policy cache and the Neo4j route graph are off.
 
@@ -82,6 +88,10 @@ The first build downloads images and dependencies. When the log shows `Applicati
 ```mermaid
 flowchart TB
     U["Web UI (Vue 3)"] -- "SSE streaming" --> API["FastAPI /api/chat"]
+    U --> READ["Authenticated reads"]
+    READ --> BOARD["Flight board"] --> MY
+    READ --> GUIDE["Policy guide and estimates"]
+    GUIDE --> DOCS["Policy documents and fee rules"]
     API --> AUTH["Session + MySQL GET_LOCK"]
     AUTH --> SC{"Policy cache<br/>(exact match by default)"}
     SC -- "hit" --> API
@@ -135,8 +145,13 @@ Each specialist only gets the tools and the policy sections it needs. A read-onl
 
 ## Key design decisions
 
+All six write tools pause for confirmation. The server checks ownership using the authenticated session and validates eligibility against flight and booking records. Each transaction commits its receipt alongside the business change. A retry with the same operation ID returns that receipt.
+
 | Problem | Approach | Code | Tests |
 |---|---|---|---|
+| Flights crossing midnight | Key inventory by departure date and compare timestamps on a shared clock | [timetable.py](agent/core/timetable.py) | [test_domestic.py](agent/tests/test_domestic.py) |
+| Stale answers after policy edits | Version the search index and cache by content and check preset answers against their sources | [cache.py](app/infra/cache.py) | [test_policy_library.py](agent/tests/test_policy_library.py) |
+| Estimates drift from booking charges | Share the baggage allowance and ancillary fee functions | [policies.py](app/router/policies.py) | [test_policy_library.py](agent/tests/test_policy_library.py) |
 | The model books without consent | Every write tool pauses with `interrupt()`. Resuming verifies the operation ID and card arguments | [hitl.py](agent/agents/hitl.py) | [test_graph.py](agent/tests/test_graph.py) |
 | The model misjudges eligibility | The backend checks itinerary, change, refund and compensation rules, with at most one compensation per order | [policy_rules.py](agent/core/policy_rules.py) | [test_policy_enforcement.py](agent/tests/test_policy_enforcement.py) |
 | Double clicks or dropped connections book twice | Unique operation IDs, with the receipt and business change in one InnoDB transaction | [mysql_backend.py](agent/backends/mysql_backend.py) | [test_operations.py](agent/tests/test_operations.py) |

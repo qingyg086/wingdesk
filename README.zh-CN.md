@@ -17,22 +17,18 @@
 </p>
 
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
-<p align="center"><a href="https://github.com/qingyg086/wingdesk/releases/tag/v0.1.0">v0.1.0</a> · <a href="LICENSE">MIT License</a></p>
+<p align="center"><a href="https://github.com/qingyg086/wingdesk/releases/tag/v0.2.0">v0.2.0</a> · <a href="LICENSE">MIT License</a></p>
 
 <p align="center">
-  <img src="docs/demo/wingdesk-demo.gif" alt="核对确认卡片后完成订票，随后一次违规退票被后端拒绝" width="860" />
+  <img src="docs/demo/flight-and-policy.gif" alt="选择京沪航班、查询中转要求、试算两人的行李与保险费用" width="860" />
 </p>
 <p align="center">
-  <a href="docs/demo/wingdesk-demo.mp4">观看完整视频（67 秒）</a> · <a href="#一键演示">一键演示</a> · <a href="#关键设计">关键设计</a> · <a href="#架构">架构</a>
+  <a href="#一键演示">一键演示</a> · <a href="https://github.com/qingyg086/wingdesk/releases/download/v0.2.0/WingDesk-v0.2.0.mp4">下载新版演示（20 秒）</a> · <a href="docs/demo/wingdesk-demo.mp4">订票与退票演示（67 秒）</a> · <a href="#关键设计">关键设计</a> · <a href="#架构">架构</a>
 </p>
-<p align="center"><sub>动图和视频录自演示模式：模型回复为预设内容，工具、数据库和规则校验真实执行。</sub></p>
 
-让大模型查资料不难，让它改动订单和余额很难：模型可能误解用户、编造参数，断线重试还可能重复下单。翼枢 WingDesk 用一个完整的航空客服场景处理这些问题。用户用自然语言查航班、订票、改签、退票、咨询政策和申请补偿，系统保证：
+同一条“北京到上海”的请求，可能对应四种起降机场组合。翼枢让旅客先比较价格和时刻，再在确认卡上核对实际机场、航班和费用。聊天助手与航班看板共享库存，政策指南与客服引用同一套条款。
 
-- **没有确认就没有写入。** 六类写操作都会暂停流程并弹出确认卡片，用户核对真实参数后才执行。
-- **模型判断错了也不会办错。** 行程、改签、退票和补偿资格由后端按订单与航班记录校验。
-- **重复提交不会重复办理。** 业务变更和回执在同一个事务内提交，重放时返回原结果。
-- **拿不到别人的数据。** 用户身份来自服务端会话，每个 Agent 只持有自己需要的工具。
+演示模式使用预设回复，工具、数据库和业务规则照常运行。所有航班与交易均为模拟数据。
 
 ## 国内航班
 
@@ -52,13 +48,18 @@
 
 「行李与保险试算」使用下单时的计费函数。普通会员为两人订经济舱，合计托运三件并购买保险，超额行李费为 35 美元，保险费为 36 美元，共 71 美元。试算不含票价，不会产生订单。演示聊天只支持本人单人订票。
 
-## 界面
+<details>
+<summary>展开查看订票、退票和政策引用的完整流程</summary>
+
+![旅客确认订票，后端拒绝不符合条件的退款](docs/demo/wingdesk-demo.gif)
 
 | 首页 | 下单前核对 |
 |---|---|
 | <img src="docs/demo/home.png" alt="首页，包含推荐体验和四类服务入口" /> | <img src="docs/demo/confirmation.png" alt="订票确认卡片，列出航班、乘客、行李和支付明细" /> |
 | **违规退票被后端拒绝** | **政策回答附原文和出处** |
 | <img src="docs/demo/refund-refused.png" alt="用户确认后，后端仍拒绝不符合条件的退票" /> | <img src="docs/demo/policy.png" alt="政策问答展示条款原文和出处" /> |
+
+</details>
 
 ## 一键演示
 
@@ -69,7 +70,12 @@ git clone https://github.com/qingyg086/wingdesk.git && cd wingdesk
 docker compose -f docker-compose.demo.yml up --build
 ```
 
-首次构建需要下载镜像和依赖。日志出现 `Application startup complete` 后，打开 [localhost:8080](http://localhost:8080)，演示账号已填好，点「登录」即可。推荐先点首页的「订一张票」，再点「违规退票会被拒绝」。
+首次构建需要下载镜像和依赖。日志出现 `Application startup complete` 后，打开 [localhost:8080](http://localhost:8080)，演示账号已填好，点「登录」即可。
+
+1. 打开「国内航班」，选择北京到上海，按价格排序。点击「选这班」会发起订票请求，核对卡片后才会写入订单。
+2. 在新会话里问「明天北京到上海有哪些直飞航班？」再说「帮我订第二班经济舱」，核对卡片上的机场和时间。
+3. 打开「政策指南」搜索「中转」，再问「中转行李可以直挂吗？」比较回答和引用的原文。
+4. 选择首页的「违规退票会被拒绝」，查看确认之后后端如何校验退票资格。
 
 **演示模式里的模型回复是预设的，没有调用大模型。** 它只替换了大模型和向量检索，LangGraph 编排、MCP 工具、确认卡片、MySQL 事务和业务规则校验都是正式代码。支持查航班、订票、查订单、退票、政策问答和转人工，长期记忆、政策缓存和 Neo4j 航线图未启用。
 
@@ -83,6 +89,10 @@ docker compose -f docker-compose.demo.yml up --build
 ```mermaid
 flowchart TB
     U["前端（Vue 3）"] -- "SSE 流式输出" --> API["FastAPI /api/chat"]
+    U --> READ["登录后只读查询"]
+    READ --> BOARD["航班看板"] --> MY
+    READ --> GUIDE["政策指南与费用试算"]
+    GUIDE --> DOCS["政策原文与计费规则"]
     API --> AUTH["Session + MySQL GET_LOCK"]
     AUTH --> SC{"政策缓存<br/>（默认精确匹配）"}
     SC -- "命中" --> API
@@ -136,8 +146,13 @@ flowchart TB
 
 ## 关键设计
 
+六类写操作都需要旅客确认。服务端根据登录会话校验订单归属，按航班和订单记录核对资格。业务变更与操作回执在同一事务提交，同一个操作编号重试时返回原回执。
+
 | 问题 | 做法 | 代码 | 测试 |
 |---|---|---|---|
+| 北京跨日航班的库存日期 | 按出发地日历查票，按统一时钟比较实际起降时间 | [timetable.py](agent/core/timetable.py) | [test_domestic.py](agent/tests/test_domestic.py) |
+| 政策更新后仍答旧条款 | 检索索引和问答缓存按内容版本隔离，测试核对预置答案与原文 | [cache.py](app/infra/cache.py) | [test_policy_library.py](agent/tests/test_policy_library.py) |
+| 页面试算与订单收费不一致 | 试算和下单共用免费额度与附加费函数 | [policies.py](app/router/policies.py) | [test_policy_library.py](agent/tests/test_policy_library.py) |
 | 模型未经同意就下单 | 写工具统一用 `interrupt()` 暂停，恢复时核对操作编号和卡片参数 | [hitl.py](agent/agents/hitl.py) | [test_graph.py](agent/tests/test_graph.py) |
 | 模型误判退改资格 | 行程衔接、改签、退票和补偿规则由后端校验，每个订单最多补偿一次 | [policy_rules.py](agent/core/policy_rules.py) | [test_policy_enforcement.py](agent/tests/test_policy_enforcement.py) |
 | 重复点击或断线后重复下单 | 操作编号唯一，回执与业务变更在同一个 InnoDB 事务内提交 | [mysql_backend.py](agent/backends/mysql_backend.py) | [test_operations.py](agent/tests/test_operations.py) |
