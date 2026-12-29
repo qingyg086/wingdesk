@@ -37,8 +37,8 @@ import pymysql
 sys.path.insert(0, str(Path(__file__).resolve().parent))         # import_airline
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # agent/（core.clock）
 
-from import_airline import DATA, DB_NAME, connect, import_all, schedule, upgrade_schema    # noqa: E402
-from core import clock                                            # noqa: E402
+from import_airline import DATA, DB_NAME, connect, import_all, schedule, sync_schedule, upgrade_schema    # noqa: E402
+from core import clock, timetable                                            # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -168,18 +168,24 @@ def roll(database: str | None = None, now: datetime | None = None, horizon: int 
         with conn.cursor(pymysql.cursors.DictCursor) as cur:
             cur.execute(f"USE {database}")
             upgrade_schema(cur)
+            sync_schedule(cur)
+            china_today = (now + clock.BEIJING_OFFSET).date()
             cur.execute("SELECT flight_number, scheduled_departure_time_est AS dep, "
                         "scheduled_arrival_time_est AS arr FROM flights")
             sched = {r["flight_number"]: (r["dep"], r["arr"]) for r in cur.fetchall()}
 
             # 1. 补齐 [今天, 今天 + horizon] 缺失的航班实例
             cur.execute("SELECT flight_number, date FROM flight_instances WHERE date BETWEEN %s AND %s",
-                        (today, today + timedelta(days=horizon)))
+                        (today, china_today + timedelta(days=horizon)))
             have = {(r["flight_number"], r["date"]) for r in cur.fetchall()}
             pools = load_pools()
-            rows = [generate_instance(fn, today + timedelta(days=d), pools[fn])
-                    for d in range(horizon + 1) for fn in sorted(sched)
-                    if (fn, today + timedelta(days=d)) not in have]
+            starts = {fn: china_today if fn in timetable.CHINA else today for fn in sched}
+            rows = []
+            for fn in sorted(sched.keys() & pools.keys()):
+                for d in range(horizon + 1):
+                    day = starts[fn] + timedelta(days=d)
+                    if (fn, day) not in have:
+                        rows.append(generate_instance(fn, day, pools[fn]))
             if rows:
                 cols = list(rows[0])
                 cur.executemany(f"INSERT INTO flight_instances ({', '.join(cols)}) "
@@ -188,9 +194,12 @@ def roll(database: str | None = None, now: datetime | None = None, horizon: int 
 
             # 2. 到了起飞当天还开放预订的航班：停售，变成准点 / 延误 / 取消
             cur.execute("SELECT flight_number, date FROM flight_instances WHERE date <= %s AND status='available'",
-                        (today,))
+                        (china_today,))
             for r in cur.fetchall():
-                dep, arr = scheduled_times(r["date"], *sched[r["flight_number"]])
+                fn = r["flight_number"]
+                if r["date"] > starts[fn]:
+                    continue
+                dep, arr = scheduled_times(timetable.est_day(fn, r["date"]), *sched[fn])
                 _update(cur, r["flight_number"], r["date"], day_of_status(r["flight_number"], r["date"], dep, arr))
                 stats["day_of"] += 1
 
@@ -198,7 +207,7 @@ def roll(database: str | None = None, now: datetime | None = None, horizon: int 
             cur.execute("SELECT flight_number, date, status, actual_departure_time_est AS a_dep, "
                         "estimated_departure_time_est AS e_dep, estimated_arrival_time_est AS e_arr "
                         "FROM flight_instances WHERE date <= %s AND status IN ('on time', 'delayed', 'flying')",
-                        (today,))
+                        (china_today,))
             for r in cur.fetchall():
                 upd = progress(r["status"], r["a_dep"], r["e_dep"], r["e_arr"], now)
                 if upd:
@@ -250,7 +259,7 @@ def rebase(database: str | None = None, now: datetime | None = None, horizon: in
                         (now.date() - timedelta(days=1),))
             rewound = 0
             for fn, day, status, a_dep, a_arr, e_arr, s_dep, s_arr in cur.fetchall():
-                upd = rewind(status, a_dep, a_arr, e_arr, scheduled_times(day, s_dep, s_arr)[0], now)
+                upd = rewind(status, a_dep, a_arr, e_arr, scheduled_times(timetable.est_day(fn, day), s_dep, s_arr)[0], now)
                 if upd:
                     _update(cur, fn, day, upd)
                     rewound += 1

@@ -73,7 +73,7 @@ UserId = Annotated[str, Field(description="当前登录用户的 ID。由系统�
 ResId = Annotated[str, Field(description="The reservation ID, such as 'WD001A'.")]
 PayId = Annotated[str, Field(description="The payment id stored in user profile, such as 'credit_card_river', "
                                          "'gift_card_river', 'certificate_river'.")]
-Airport = Annotated[str, Field(description="The airport in three letters, such as 'JFK'.")]
+Airport = Annotated[str, Field(description="Airport code (PEK) or city name (北京 includes PEK and PKX).")]
 Date = Annotated[str, Field(description="The date of the flight in the format 'YYYY-MM-DD', such as '2026-04-01'.")]
 
 
@@ -121,9 +121,10 @@ async def list_all_airports() -> str:
 
 
 @mcp.tool()
-async def search_direct_flight(origin: Airport, destination: Airport, date: Date) -> str:
-    """Search direct flights between two cities on a specific date."""
-    return await run(backend().search_direct_flight, origin, destination, date)
+async def search_direct_flight(date: Date, origin: Airport = "", destination: Airport = "",
+                               flight_number: str = "") -> str:
+    """Search by origin and destination, or by flight_number alone (e.g. WD201), on a local service date."""
+    return await run(backend().search_direct_flight, origin, destination, date, flight_number)
 
 
 @mcp.tool()

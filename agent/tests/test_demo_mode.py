@@ -182,3 +182,36 @@ def test_airports_follow_the_direction_of_travel():
     assert intent.airports("从纽约 JFK 飞西雅图") == ["JFK", "SEA"]
     assert intent.airports("去西雅图，从纽约出发") == ["JFK", "SEA"]
     assert intent.airports("garden") == []
+
+
+@pytest.mark.asyncio
+async def test_domestic_selection_and_booking(rw, demo_on):
+    async with DemoWorld() as w:
+        turn = await w.say("明天北京到上海有哪些直飞航班？")
+        assert "北京时间" in turn.text and "WD201" in turn.text and "WD209" in turn.text
+        turn = await w.say("帮我订第二班经济舱")
+        args = turn.confirm["args"]
+        assert (args["origin"], args["destination"]) == ("PKX", "PVG")
+        assert args["flights"] == [{"flight_number": "WD209", "date": "2026-04-17"}]
+        assert "08:25" in turn.confirm["summary_zh"]
+        assert "预订成功" in (await w.approve(turn)).text
+        turn = await w.say("查询明天 WD201", "s2")
+        assert "WD201" in turn.text and "WD203" not in turn.text
+        turn = await w.say("帮我订 2026-04-20 从 PEK 到 SHA 的 WD203 商务舱", "s3")
+        assert turn.confirm["args"]["cabin"] == "business"
+        assert turn.confirm["args"]["flights"][0]["flight_number"] == "WD203"
+
+
+@pytest.mark.asyncio
+async def test_domestic_policy_workflow(rw, demo_on):
+    async with DemoWorld() as w:
+        turn = await w.say("我想问行李可以带几件？")
+        assert "随身行李，还是托运行李" in turn.text
+        turn = await w.say("托运的，普通会员订票，经济舱。")
+        assert "免费托运行李额度" in turn.text and "1 件" in turn.text
+        for q, section in [("国内航班中转时间有什么限制？", "60 至 360 分钟"),
+                           ("删除会话会取消订单吗？", "已完成的订单"),
+                           ("能开电子发票吗？", "不签发正式电子发票")]:
+            turn = await w.say(q)
+            assert turn.route[-1] == "policy_agent" and not turn.confirm
+            assert section in turn.text and "出处" in turn.text

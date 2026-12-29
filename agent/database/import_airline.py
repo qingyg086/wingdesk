@@ -22,6 +22,9 @@ import pymysql
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[2]          # 项目根目录
+sys.path.insert(0, str(ROOT / "agent"))
+from core import timetable  # noqa: E402
+
 DATA = ROOT / "data" / "airline"
 SCHEMA = Path(__file__).resolve().parent / "airline_schema.sql"
 DB_NAME = "wingdesk"
@@ -96,15 +99,31 @@ def insert(cur, table, cols, rows):
     return len(rows)
 
 
+def sync_schedule(cur):
+    """Add newly published routes. Never reset inventory or replace a booked flight."""
+    cur.execute("SELECT code FROM airports")
+    existing = {r["code"] for r in cur.fetchall()}
+    insert(cur, "airports", COLUMNS["airports"], [
+        (code, seq, a["city"], a["city_zh"], a["name_en"], a["name_zh"])
+        for seq, (code, a) in enumerate(timetable.AIRPORTS.items()) if code not in existing])
+    cur.execute("SELECT flight_number FROM flights")
+    known = {r["flight_number"] for r in cur.fetchall()}
+    insert(cur, "flights", COLUMNS["flights"], [
+        (fn, f["origin"], f["destination"], f["scheduled_departure_time_est"], f["scheduled_arrival_time_est"])
+        for fn, f in timetable.FLIGHTS.items() if fn not in known])
+
+
 def schedule():
     """Materialize a small deterministic schedule from our route templates."""
-    flights = json.loads((DATA / "flights.json").read_text(encoding="utf-8"))
+    flights = {fn: f.copy() for fn, f in timetable.FLIGHTS.items()}
     for flight in flights.values():
         fare = flight["base_fare"]
+        seats = {"A320neo": (34, 78, 8), "B737-800": (32, 72, 8),
+                 "A321neo": (42, 92, 12), "A330-300": (52, 124, 24)}.get(flight.get("aircraft"), (26, 48, 8))
         flight["dates"] = {
             (date(2026, 4, 15) + timedelta(days=i)).isoformat(): {
                 "status": "available",
-                "available_seats": {"basic_economy": 26, "economy": 48, "business": 8},
+                "available_seats": dict(zip(("basic_economy", "economy", "business"), seats)),
                 "prices": {"basic_economy": fare, "economy": fare + 40, "business": fare + 210},
             } for i in range(16)
         }

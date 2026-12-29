@@ -1,28 +1,30 @@
 """演示模式的意图识别和信息抽取：全部是关键词和正则，不调用大模型。"""
 
-import json
 import re
 from datetime import date, timedelta
-from pathlib import Path
+from core.timetable import AIRPORTS, ALIASES, CITIES, FLIGHTS, resolve
 
-DATA = Path(__file__).resolve().parents[2] / "data" / "airline"
-AIRPORTS = json.loads((DATA / "airports_zh.json").read_text(encoding="utf-8"))
-ROUTES = {number: (f["origin"], f["destination"])
-          for number, f in json.loads((DATA / "flights.json").read_text(encoding="utf-8")).items()}
+ROUTES = {number: (f["origin"], f["destination"]) for number, f in FLIGHTS.items()}
 CITY = {code: a["city_zh"] for code, a in AIRPORTS.items()}
+CITY.update({name: name for name in CITIES})
+_LOCATION = re.compile("|".join(
+    rf"(?<![A-Za-z]){re.escape(alias)}(?![A-Za-z])" if alias.isascii() else re.escape(alias)
+    for alias in sorted(ALIASES, key=len, reverse=True)), re.I)
 
 _ORDER_ID = re.compile(r"(?<![A-Z0-9])(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6}(?![A-Z0-9])")
 _FLIGHT = re.compile(r"(?<![A-Z0-9])WD\d{3}(?![A-Z0-9])")
 _TOPIC = re.compile(r"行李|托运|保险|退|取消|改签|变更|补偿|赔|延误|宠物|猫|狗|婴儿|宝宝|儿童|孩子|怀孕|孕妇|充电宝|"
+                    r"行李架|超额|化妆品|登机口|机上|航空箱|托运费|换机场|当天.*(买票|订票)|提前.*(买票|订票)|锁价|机票价格|票价|舱位|订单金额|同城|购票|三字码|锁座|跨机场|中转行李|转机时间|时区|行李直挂|发票|报销|行程单|回执|删除会话|中转时间|跨机场|转机|直挂|误机|候补|停售|航站楼|时区|跨日|舱位区别|"
+                    r"行李箱|登机箱|超重|手提|无人陪伴|服务犬|运动器材|机型|证件|身份证|代金券|礼品卡|餐食|"
                     r"电池|液体|值机|登机|选座|座位|会员|支付|付款|乘客|几个人|几位|餐|轮椅|证件|护照|无线网|带上飞机")
-_ASKING = re.compile(r"规则|规定|政策|条件|标准|额度|要求|多少|几|多久|多大|能不能|能否|可以|可否|怎么|如何|哪些|什么|吗|[?？]")
+_ASKING = re.compile(r"规则|规定|政策|条件|标准|额度|要求|限制|区别|多重|多长|多远|费用|多大|收费|需要|多少钱|多少|几|多久|多大|能不能|能否|可以|可否|怎么|如何|哪些|什么|吗|[?？]")
 _ACTING = re.compile(r"帮我|给我|替我|我要|我想(退|订|取消|买|改)|帮忙")
 _CANCEL = re.compile(r"退票|退掉|退了|退订|取消|退款")
 _ORDERS = re.compile(r"订单|我的行程|余额|会员等级|改签|升舱|改期|加.{0,4}行李|改.{0,4}乘客")
-_BOOK = re.compile(r"预订|订.{0,12}(票|航班|个|一|舱|WD)|买.{0,6}票|就订|我要订|帮我订", re.I)
+_BOOK = re.compile(r"预订|订.{0,12}(票|航班|个|一|舱|班|趟|WD)|买.{0,6}票|就订|我要订|帮我订", re.I)
 _FLIGHTS = re.compile(r"航班|机票|直飞|中转|飞往|飞到|飞")
 _SMALL_TALK = re.compile(r"^(你好|您好|hi|hello|在吗|你是谁|你能做什么|帮助|help)", re.I)
-_DIGITS = {"一": 1, "两": 2, "二": 2, "三": 3, "四": 4, "五": 5}
+_DIGITS = {"一": 1, "两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
 
 
 def is_policy_question(text: str) -> bool:
@@ -35,6 +37,8 @@ def choose_agent(text: str, active: str) -> str:
         return "flight_search_agent"
     if is_policy_question(text):
         return "policy_agent"
+    if active == "policy_agent" and re.match(r"^(托运|随身|手提)的", text):
+        return active
     if active == "cancel_refund_agent" and order_ids(text) and not re.search(r"查|看", text):
         return active
     if _CANCEL.search(text):
@@ -43,9 +47,11 @@ def choose_agent(text: str, active: str) -> str:
         return "booking_agent"
     if _ORDERS.search(text) or order_ids(text):
         return "reservation_agent"
+    if flight_number(text) and (re.search(r"查|时间|几点|明天|后天|哪天", text) or not active):
+        return "flight_search_agent"
     if _FLIGHTS.search(text) or len(airports(text)) == 2:
         return "booking_agent" if active == "booking_agent" and not re.search(r"查|有哪些|有没有", text) else "flight_search_agent"
-    if active == "flight_search_agent" and (cabin(text) or flight_number(text)):
+    if active == "flight_search_agent" and (cabin(text) or flight_number(text) or ordinal(text) is not None):
         return "booking_agent"
     if active in ("flight_search_agent", "booking_agent", "reservation_agent", "cancel_refund_agent"):
         return active
@@ -65,11 +71,15 @@ def flight_number(text: str) -> str | None:
 def airports(text: str) -> list[str]:
     """按出现顺序返回机场代码，"去西雅图，从纽约出发" 会换成纽约在前。"""
     found = []
-    for code, a in AIRPORTS.items():
-        for name in (code, a["city"], a["city_zh"]):
-            for m in re.finditer(rf"(?<![A-Za-z]){re.escape(name)}(?![A-Za-z])", text, re.I):
-                found.append((m.start(), code))
-    found.sort()
+    for match in _LOCATION.finditer(text):
+        name = match.group().upper()
+        codes = resolve(name)
+        token = codes[0] if len(codes) == 1 else ALIASES[name]
+        if found and CITY[found[-1][1]] == CITY[token]:
+            if len(codes) == 1:
+                found[-1] = (found[-1][0], token)
+        else:
+            found.append((match.start(), token))
     codes = list(dict.fromkeys(code for _, code in found))
     if len(codes) == 2:
         second = next(pos for pos, code in found if code == codes[1])
@@ -123,7 +133,7 @@ def payment(text: str) -> str | None:
 
 def ordinal(text: str) -> int | None:
     """"第二个" → 1，"就这个" → 0。"""
-    if m := re.search(r"第\s*(\d|[一二三四五])\s*(个|班|趟)", text):
+    if m := re.search(r"第\s*(\d{1,2}|[一二三四五六七八九十])\s*(个|班|趟)", text):
         return _number(m[1]) - 1
     return 0 if re.search(r"这个|这班|这趟|就它", text) else None
 

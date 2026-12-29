@@ -34,6 +34,24 @@ Letting an LLM look things up is easy. Letting it change orders and balances is 
 - **Submitting twice does not execute twice.** The business change and its receipt commit in one transaction, and a replay returns the original result.
 - **Users only reach their own data.** Identity comes from the server session, and each agent holds only the tools it needs.
 
+## Domestic flight board
+
+The simulated mainland China network covers **36 cities, 39 airports, 318 directional airport pairs and 420 flight numbers** alongside the existing US network. Open **国内航班** after signing in to compare flights by departure time, price or duration. Choosing a flight sends a booking request to chat. The passenger reviews the confirmation card before the order is placed.
+
+![Domestic flight board](docs/domestic-flights.png)
+
+China services use Beijing time. All fares are in USD. Schedules, equipment, terminals and inventory are simulated. See the [schedule and upgrade notes](data/airline/README.md).
+
+## Policy guide and fee estimates
+
+Open **政策指南** to search 119 sections across 29 simulated policy documents. Search for 中转 (connections) and compare the results with the sections cited by the chat assistant. Both use the [same Markdown documents](data/airline/policy).
+
+| Policy search | Baggage and insurance estimate |
+| --- | --- |
+| ![Connection rules](docs/policy-guide.png) | ![Fee estimate for two passengers](docs/fee-estimate.png) |
+
+The estimator shares the booking service’s fee calculations. Two economy passengers booked by a regular member with three checked bags and insurance owe an extra USD 71, excluding airfare. Estimates do not place orders. Scripted chat supports single-passenger bookings only.
+
 ## Screenshots
 
 | Home | Review before booking |

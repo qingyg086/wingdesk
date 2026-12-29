@@ -15,7 +15,8 @@ MySQLBackend：航空业务后端，读写 MySQL 的 wingdesk 库。
 import copy
 import hashlib
 from collections import Counter
-from core.policy_rules import (validate_baggage_update, validate_booking, validate_cancellation,
+from core.policy_rules import (ancillary_fees, EXTRA_BAG_USD, MIN_CONNECTION_MINUTES, MAX_CONNECTION_MINUTES,
+                               validate_baggage_update, validate_booking, validate_cancellation,
                                validate_compensation, validate_flight_change, validate_itinerary, has_departed)
 import json
 import os
@@ -32,7 +33,7 @@ import pymysql
 from dotenv import load_dotenv
 
 from backends.base import AirlineBackend, WRITE_TOOLS
-from core import clock
+from core import clock, timetable
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
@@ -198,15 +199,14 @@ class MySQLBackend(AirlineBackend):
         out["status"] = r["status"]
         return out
 
-    @staticmethod
-    def _flight_base(f):
-        return {"flight_number": f["flight_number"], "origin": f["origin"], "destination": f["destination"],
-                "scheduled_departure_time_est": f["scheduled_departure_time_est"],
-                "scheduled_arrival_time_est": f["scheduled_arrival_time_est"]}
+    _flight_base = staticmethod(timetable.public_flight)
 
     @staticmethod
     def _instance(x):
         d = {"status": x["status"]}
+        if (x["flight_number"] in timetable.CHINA and x["status"] == "available"
+                and x["date"] <= (clock.now() + clock.BEIJING_OFFSET).date()):
+            return {"status": "closed"}
         if x["status"] == "available":
             d["available_seats"] = {c: x[f"seats_{c}"] for c in CABINS}
             d["prices"] = {c: x[f"price_{c}"] for c in CABINS}
@@ -251,29 +251,47 @@ class MySQLBackend(AirlineBackend):
 
     def list_all_airports(self) -> str:
         with self._tx() as cur:
-            rows = self._q(cur, "SELECT code, city FROM airports ORDER BY seq")
-        return json.dumps({r["code"]: r["city"] for r in rows})
+            rows = self._q(cur, "SELECT code, city, name_zh FROM airports ORDER BY seq")
+        return json.dumps({r["code"]: r["name_zh"] if timetable.domestic(r["code"]) else r["city"]
+                           for r in rows}, ensure_ascii=False)
 
-    def search_direct_flight(self, origin: str, destination: str, date: str) -> str:
-        if not _valid_date(date):
-            return json.dumps([])
+    @classmethod
+    def direct_options(cls, cur, origin, destination, day):
+        origins, destinations = timetable.resolve(origin), timetable.resolve(destination)
+        if not origins or not destinations or not _valid_date(day):
+            return []
+        cur.execute("""
+            SELECT f.origin, f.destination, f.scheduled_departure_time_est, f.scheduled_arrival_time_est, fi.*
+            FROM flights f JOIN flight_instances fi ON fi.flight_number = f.flight_number
+            WHERE f.origin IN %s AND f.destination IN %s AND fi.date=%s AND fi.status='available'
+            ORDER BY f.flight_number""", (origins, destinations, day))
+        options = [{**cls._flight_base(r), **cls._instance(r)} for r in cur.fetchall()]
+        return sorted((f for f in options if f["status"] == "available"),
+                      key=lambda f: f.get("departure_time", ""))
+
+    def search_direct_flight(self, origin: str, destination: str, date: str, flight_number: str = "") -> str:
+        number = flight_number.strip().upper()
+        if number:
+            flight = timetable.FLIGHTS.get(number)
+            if not flight:
+                return "[]"
+            origin = origin or flight["origin"]
+            destination = destination or flight["destination"]
         with self._tx() as cur:
-            rows = self._q(cur, """
-                SELECT f.flight_number, f.origin, f.destination,
-                       f.scheduled_departure_time_est, f.scheduled_arrival_time_est, fi.*
-                FROM flights f JOIN flight_instances fi ON fi.flight_number = f.flight_number
-                WHERE f.origin=%s AND f.destination=%s AND fi.date=%s AND fi.status='available'
-                ORDER BY f.flight_number""", origin, destination, date)
-        return json.dumps([{**self._flight_base(r), **self._instance(r)} for r in rows])
+            rows = self.direct_options(cur, origin, destination, date)
+        if number:
+            rows = [r for r in rows if r["flight_number"] == number]
+        return json.dumps(rows, ensure_ascii=False)
 
     def search_onestop_flight(self, origin: str, destination: str, date: str) -> str:
-        if not _valid_date(date):
+        origins, destinations = timetable.resolve(origin), timetable.resolve(destination)
+        if not origins or not destinations or not _valid_date(date):
             return "[]"
         with self._tx() as cur:
             f1s = [self._flight_base(f) for f in self._q(
-                cur, "SELECT * FROM flights WHERE origin=%s ORDER BY flight_number", origin)]
+                cur, "SELECT * FROM flights WHERE origin IN %s ORDER BY flight_number", origins)]
             f2s = [self._flight_base(f) for f in self._q(
-                cur, "SELECT * FROM flights WHERE destination=%s ORDER BY flight_number", destination)]
+                cur, "SELECT * FROM flights WHERE destination IN %s ORDER BY flight_number", destinations)]
             # 预先把可能用到的航班实例一次查出来，避免在双重循环里逐条查库（N+1 查询）
             cand_dates = {date}
             try:
@@ -294,16 +312,23 @@ class MySQLBackend(AirlineBackend):
             for flight2 in f2s:
                 if flight1["destination"] != flight2["origin"]:
                     continue
-                date2 = (_next_day(date)
-                         if "+1" in flight1["scheduled_arrival_time_est"] else date)
-                if flight1["scheduled_arrival_time_est"] > flight2["scheduled_departure_time_est"]:
+                arrival = flight1.get("arrival_time") or flight1["scheduled_arrival_time_est"]
+                departure = flight2.get("departure_time") or flight2["scheduled_departure_time_est"]
+                date2 = _next_day(date) if "+1" in arrival else date
+                wait = timetable.minutes(departure) - timetable.minutes(arrival) % 1440
+                if wait < 0 or ("time_zone" in flight1 and not MIN_CONNECTION_MINUTES <= wait <= MAX_CONNECTION_MINUTES):
                     continue
                 d1, d2 = inst.get((flight1["flight_number"], date)), inst.get((flight2["flight_number"], date2))
                 if d1 and d2 and d1["status"] == "available" and d2["status"] == "available":
                     result1 = {**flight1, **d1, "date": date}
                     result2 = {**flight2, **d2, "date": date2}
+                    if "time_zone" in flight1:
+                        result1["layover_min"] = wait
                     results.append([result1, result2])
-        return json.dumps(results)
+        if timetable.domestic(origin):
+            results.sort(key=lambda p: p[0]["duration_min"] + p[0]["layover_min"] + p[1]["duration_min"])
+            results = results[:6]
+        return json.dumps(results, ensure_ascii=False)
 
     # ============================================================== 写工具
     def operation_result(self, user_id, operation_id):
@@ -372,13 +397,14 @@ class MySQLBackend(AirlineBackend):
             ORDER BY fi.flight_number, fi.date FOR UPDATE OF fi""", *[v for key in keys for v in key])
         legs = {}
         for x in rows:
-            departure = _at(x["date"], x["scheduled_departure_time_est"])
+            day = timetable.est_day(x["flight_number"], x["date"])
+            departure = _at(day, x["scheduled_departure_time_est"])
             legs[x["flight_number"], _iso(x["date"])] = {
                 "flight_number": x["flight_number"], "date": _iso(x["date"]), "status": x["status"],
                 "origin": x["origin"], "destination": x["destination"],
                 "departure": x["actual_departure_time_est"] or x["estimated_departure_time_est"] or departure,
                 "scheduled_departure": departure,
-                "arrival": _at(x["date"], x["scheduled_arrival_time_est"])}
+                "arrival": _at(day, x["scheduled_arrival_time_est"])}
         return legs
 
     @staticmethod
@@ -469,9 +495,7 @@ class MySQLBackend(AirlineBackend):
         if error:
             return error
 
-        if insurance == "yes":
-            total_price += 18 * len(passengers)
-        total_price += 35 * nonfree_baggages
+        total_price += ancillary_fees(nonfree_baggages, len(passengers), insurance == "yes")
 
         for pm in payment_methods:
             pid, amount = pm["payment_id"], pm["amount"]
@@ -594,7 +618,7 @@ class MySQLBackend(AirlineBackend):
         return json.dumps(reservation)
 
     def _update_reservation_baggages(self, cur, reservation, reservation_id, total_baggages, nonfree_baggages, payment_id) -> str:
-        total_price = 35 * max(0, nonfree_baggages - reservation["nonfree_baggages"])
+        total_price = EXTRA_BAG_USD * max(0, nonfree_baggages - reservation["nonfree_baggages"])
         pm = self._active_payment(cur, reservation["user_id"], payment_id)
         if not pm:
             return "Error: payment method not found"

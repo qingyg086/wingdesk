@@ -13,6 +13,8 @@ import json
 import os
 from pathlib import Path
 
+from core import timetable
+from core.policy_rules import MIN_CONNECTION_MINUTES, MAX_CONNECTION_MINUTES
 from dotenv import load_dotenv
 from langchain_core.tools import tool
 
@@ -23,17 +25,22 @@ _driver = None
 # 可变长度路径：1~3 段航班。约束：
 #  2) 不经过重复机场（不绕圈）。
 ROUTE_QUERY = """
-MATCH p = (a:WingDeskAirport {code: $origin})-[:WD_FLIGHT*1..3]->(b:WingDeskAirport {code: $destination})
+MATCH (a:WingDeskAirport), (b:WingDeskAirport)
+WHERE a.code IN $origins AND b.code IN $destinations
+MATCH p = (a)-[:WD_FLIGHT*1..3]->(b)
 WITH p, relationships(p) AS rs, nodes(p) AS ns
 WHERE size(rs) <= $max_legs
   AND ALL(i IN range(0, size(rs) - 2)
-          WHERE rs[i].scheduled_arrival_time_est <= rs[i + 1].scheduled_departure_time_est)
+          WHERE CASE WHEN ns[0].region = 'CN'
+                THEN $min_wait <= rs[i + 1].departure_min - rs[i].arrival_min <= $max_wait
+                ELSE rs[i].arrival_min <= rs[i + 1].departure_min END)
   AND ALL(n IN ns WHERE single(m IN ns WHERE m = n))
 RETURN size(rs) - 1 AS stops,
        [n IN ns | n.code] AS airports,
        [r IN rs | r.flight_number] AS flights,
-       rs[0].scheduled_departure_time_est AS departure,
-       rs[size(rs) - 1].scheduled_arrival_time_est AS arrival
+       rs[0].departure AS departure, rs[0].time_zone AS time_zone,
+       rs[size(rs) - 1].arrival AS arrival,
+       size([r IN rs WHERE r.overnight]) AS arrival_day_offset
 ORDER BY stops, departure
 LIMIT $limit
 """
@@ -52,14 +59,15 @@ def _get_driver():
 
 @tool
 def query_flight_routes(origin: str, destination: str, max_stops: int = 1) -> str:
-    """查询两个机场之间的航线走法（直飞 / 中转），返回航班号、经停机场和计划起降时刻（美东时间）。
+    """查询两个机场之间的航线走法（直飞 / 中转），返回航班号、经停机场和计划起降时刻及时区。
     只反映航线结构，不含某一天的余座、价格和航班状态；要订票或查某天能不能订，请再用
     search_direct_flight / search_onestop_flight 按日期查询。
-    origin / destination 为三字机场代码（如 JFK、SEA）；max_stops 为最多中转次数（0、1 或 2）。"""
+    origin / destination 为中文城市名或机场代码（如北京、PEK）；max_stops 为最多中转次数（0、1 或 2）。"""
     max_stops = max(0, min(int(max_stops), 2))
     try:
         with _get_driver().session(database=os.getenv("NEO4J_DATABASE", "neo4j")) as s:
-            rows = s.run(ROUTE_QUERY, origin=origin.upper(), destination=destination.upper(),
+            rows = s.run(ROUTE_QUERY, origins=timetable.resolve(origin), destinations=timetable.resolve(destination),
+                         min_wait=MIN_CONNECTION_MINUTES, max_wait=MAX_CONNECTION_MINUTES,
                          max_legs=max_stops + 1, limit=30).data()
     except Exception as e:  # 图数据库不可用时降级，而不是让整个 Agent 报错
         return (f"航线图查询暂时不可用（{type(e).__name__}）。"

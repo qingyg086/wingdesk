@@ -78,7 +78,7 @@ CREATE TABLE flights (
 --   cancelled            -> 只有 status
 CREATE TABLE flight_instances (
     flight_number                VARCHAR(8)  NOT NULL,
-    date                         DATE        NOT NULL,
+    date                         DATE        NOT NULL COMMENT '出发日期，国内航班按北京时间，美国航班按固定 EST',
     status                       VARCHAR(16) NOT NULL,
     status_zh VARCHAR(16) GENERATED ALWAYS AS (CASE status WHEN 'available' THEN '可预订' WHEN 'on time' THEN '准点' WHEN 'delayed' THEN '延误' WHEN 'flying' THEN '飞行中' WHEN 'landed' THEN '已降落' WHEN 'cancelled' THEN '已取消' END) VIRTUAL,
     seats_basic_economy          INT         NULL,

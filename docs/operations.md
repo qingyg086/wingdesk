@@ -6,7 +6,14 @@
 2. 按[完整部署](../README.zh-CN.md#完整部署)配置 `agent/.env`。使用空的 `MYSQL_DATABASE=wingdesk`、`CHECKPOINT_DB_PATH=data/runtime/wingdesk.sqlite3` 和 `WINGDESK_CLOCK=live`。数据库名称只能使用字母、数字或下划线。任何已存在业务表的普通数据库都会拒绝初始化。
 3. 运行一次 `python agent/database/demo_data.py rebase`。这一步包含建表和导入，不用先执行其他 MySQL 导入脚本。已有新库可用 `python agent/database/demo_data.py status` 查看航班覆盖范围，或运行 `roll` 补齐后续日期。测试库 `wingdesk_test` 和 `wingdesk_demo_test` 会被测试重建，不可存放业务数据。
 4. 从可信终端执行 `python agent/manage_account.py river` 为已有旅客档案开通登录。按提示两次输入 15 至 128 字符的密码。其他账户需独立开通。再次执行可重置密码，`python agent/manage_account.py river --disable` 可停用。两者均撤销该用户全部现存登录。对外没有按用户 ID 认领旅客档案的接口。
-5. 导入航线与政策，预热问答缓存，再启动 Web 服务。新图谱使用 `WingDeskAirport` 节点与 `WD_FLIGHT` 关系。导入脚本替换该标签的节点及其关系，请使用独立图数据库。政策向量按语料版本建集合，问答与偏好分别使用 `wingdesk_qa_v2`、`wingdesk_preferences_v2`。更新演示条款后同步编辑预置答案，运行 `python agent/database/import_airline_policy.py --invalidate-cache` 和 `python app/preload_cache.py`，重启服务。
+5. 导入航线与政策，预热问答缓存，再启动 Web 服务。新图谱使用 `WingDeskAirport` 节点与 `WD_FLIGHT` 关系。导入脚本按机场代码和航班号合并记录。政策向量按语料版本建集合，问答缓存按政策原文和预置答案版本隔离，长期偏好单独保存。
+
+### 更新政策
+
+1. 编辑 data/airline/policy 下的 Markdown，保留引用中的小节名。同步更新受影响的预置答案、演示关键词映射和后端规则。政策文本本身不执行交易校验。
+2. 运行 python agent/database/import_airline_policy.py --dry-run 检查切分。测试使用独立数据库，测试文件 agent/tests/test_policy_library.py 会核对主题映射、预置原文、收费与中转边界。
+3. 完整开发环境依次运行 python agent/database/import_airline_policy.py 和 python app/preload_cache.py，核对导入条数和精确命中自检，再重启应用。两步均会调用已配置的模型服务。新版缓存使用 wingdesk_qa_v2_ 加内容摘要命名，旧集合保留，正常更新无需清库。
+4. 一键演示环境只需重新构建演示容器。演示模式直接读取本地条款，使用内存检索。
 
 ### 升级已有的 wingdesk 数据库
 
@@ -23,6 +30,10 @@
 | POST /api/auth/login | JSON 包含 username、password。成功时轮换当前浏览器会话 |
 | GET /api/auth/me | 获取当前旅客资料、会员等级和 nonce |
 | POST /api/auth/logout | 撤销当前会话并清除 Cookie，返回 204 |
+| GET /api/policies | 获取政策版本、主题、小节、正文及来源文件 |
+| GET /api/policies/estimate | 传入 membership、cabin、passengers、bags、insured，试算普通托运行李与保险的美元金额，不写订单 |
+| GET /api/flights/network | 返回国内通航城市和可售日期范围 |
+| GET /api/flights | 按 origin、destination 和 date 查询国内直飞余座和票价 |
 | POST /api/chat | JSON 包含 query 和 session_id。以 SSE 返回路由、内容、确认卡片、追踪编号 |
 | DELETE /api/sessions/{session_id} | 删除当前旅客的指定会话，成功或已不存在均返回 204 |
 | GET /api/operations/{operation_id} | 仅返回本人操作的 action、status 和原始 result。查不到或无权访问均为 404 |

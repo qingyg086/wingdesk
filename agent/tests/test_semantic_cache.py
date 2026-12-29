@@ -129,7 +129,7 @@ async def test_user_scoped_entries_isolated(cache):
 @pytest.mark.asyncio
 async def test_set_cache_is_idempotent(cache):
     await cache.set_cache(Q, "新答案")
-    rows = cache._client.query(collection_name="wingdesk_qa_v2", filter='scope == "public"',
+    rows = cache._client.query(collection_name=cache_module.COLLECTION_NAME, filter='scope == "public"',
                                output_fields=["answer"], limit=10)
     assert [r["answer"] for r in rows] == ["新答案"]
 

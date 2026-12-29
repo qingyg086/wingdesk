@@ -18,6 +18,7 @@
 
 import json
 import secrets
+from core import timetable
 from core.mcp.interceptors import confirmed_operation
 from pathlib import Path
 from typing import Annotated, Any
@@ -40,7 +41,17 @@ def _zh(category: str, value: Any) -> str:
 
 
 def _flights(flights) -> str:
-    return "、".join(f"{f.get('flight_number')}（{f.get('date')}）" for f in flights or [])
+    labels = []
+    for leg in flights or []:
+        fn = leg.get("flight_number")
+        label = f"{fn}（{leg.get('date')}）"
+        if fn in timetable.CHINA:
+            f = timetable.public_flight(dict(timetable.FLIGHTS[fn], flight_number=fn))
+            label += (f" {f['aircraft']} 北京时间 {f['origin']} {f['origin_terminal']} {f['departure_time'][:5]}"
+                      f" → {f['destination']} {f['destination_terminal']} {f['arrival_time'][:5]}"
+                      + ("（次日）" if "+1" in f["arrival_time"] else ""))
+        labels.append(label)
+    return "、".join(labels)
 
 
 def _people(passengers) -> str:

@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 
-from router import auth, chat
+from router import auth, chat, flights, policies
 from service.chat_service import close_agent_system, init_agent_system
 from core.mcp.mcp_manager import mcp_registry
 from core import clock, demo
@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI):
     finally:
         await mcp_registry.stop()
 
-app = FastAPI(title="WingDesk API", version="0.1.0", description="翼枢 WingDesk 航空客服多智能体平台", lifespan=lifespan)
+app = FastAPI(title="WingDesk API", version="0.2.0", description="翼枢 WingDesk 航空客服多智能体平台", lifespan=lifespan)
 
 
 @app.exception_handler(RequestValidationError)
@@ -65,6 +65,8 @@ async def private_api(request, call_next):
 
 app.include_router(auth.router, prefix="/api")
 # 注册路由
+app.include_router(flights.router, prefix="/api")
+app.include_router(policies.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 
 

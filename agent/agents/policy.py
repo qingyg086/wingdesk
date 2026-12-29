@@ -106,7 +106,7 @@ def render(decision: Decision, sources: list[dict]) -> str:
             if not all(isinstance(source.get(k), str) and source[k].strip()
                        for k in ('text', 'title', 'section', 'citation', 'category')):
                 return FAILED
-            label = '（演示政策）' if source['category'] == '仿真扩充政策' else ''
+            label = '（演示政策）'
             parts.append(f"{source['text']}\n\n出处：《{source['title']}》 · {source['section']}{label}")
         if decision.behavior == 'partial':
             parts.append('以上资料只覆盖了问题的一部分；其余内容没有明确依据，我暂时无法确认。需要的话，可以进一步转人工核实。')

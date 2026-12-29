@@ -6,7 +6,7 @@
     python agent/database/import_airline_policy.py --dry-run  # 只切分并打印统计，不调用大模型、不连 Milvus
 
 新集合同时保存向量与中文 BM25 索引，不覆盖旧政策集合。
-政策内容有变化时，加 --invalidate-cache 清空旧问答缓存，再更新 preset_qa.json 并重新预热。
+新版语料自动使用独立的问答缓存。同步 preset_qa.json 后重新预热即可。
 
 切分策略：
     1. MarkdownHeaderTextSplitter 按 # / ## 切成"小节"，每个小节讲一件事，语义完整；
@@ -77,7 +77,7 @@ def print_stats(chunks):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="只切分，不入库")
-    ap.add_argument("--invalidate-cache", action="store_true", help="政策更新后清空旧问答缓存")
+    ap.add_argument("--invalidate-cache", action="store_true", help="仅清理早期无版本的 wingdesk_qa_v2 缓存")
     args = ap.parse_args()
 
     chunks = load_and_split()

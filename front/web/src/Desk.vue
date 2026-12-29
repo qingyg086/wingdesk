@@ -50,7 +50,7 @@
     <main class="workspace" :inert="isMobile && navOpen">
       <header class="topbar">
         <div class="topbar-left"><button ref="menuRef" class="icon-button menu-button" aria-label="打开会话菜单" :aria-expanded="navOpen" aria-controls="sidebar" @click="openNav"><AppIcon name="menu" /></button><span class="workspace-label">服务工作台</span><span class="topbar-divider">/</span><h1>{{ current?.title === '新会话' ? '新的旅程' : current?.title }}</h1></div>
-        <div class="topbar-right"><span class="demo-badge" :class="{ scripted: demo }">{{ demo ? '演示模式 · 预设回复' : '演示空间' }}</span><button class="service-health" :class="health" :aria-label="`${healthLabel}，点击重新检查`" :disabled="health === 'checking'" @click="checkHealth"><span></span>{{ healthLabel }}</button></div>
+        <div class="topbar-right"><PolicyGuide ref="policyGuide" :membership="account.membership" :render="render" @expired="emit('expired')" /><FlightBoard :disabled="busy || waitingConfirmation || deleting || !current" @choose="send($event)" @expired="emit('expired')" /><span class="demo-badge" :class="{ scripted: demo }">{{ demo ? '演示模式 · 预设回复' : '演示空间' }}</span><button class="service-health" :class="health" :aria-label="`${healthLabel}，点击重新检查`" :disabled="health === 'checking'" @click="checkHealth"><span></span>{{ healthLabel }}</button></div>
       </header>
 
       <p v-if="demo" class="demo-notice" role="note"><AppIcon name="alert" /><span><strong>模型回复为预设内容，没有调用大模型。</strong>工具调用、确认流程、订单写入和规则校验均真实执行，响应时间不代表接入模型后的速度。</span></p>
@@ -73,10 +73,10 @@
             <div v-if="demo" class="suggestion-row demo-steps"><span><AppIcon name="check" />推荐体验</span><button v-for="q in DEMO_STEPS" :key="q.label" :disabled="busy" @click="send(q.prompt)">{{ q.label }}<AppIcon name="arrow" /></button></div>
             <div class="section-heading"><h3>今天，有什么可以帮你？</h3><span>选择服务，开始对话</span></div>
             <div class="service-grid">
-              <button v-for="service in SERVICES" :key="service.title" class="service-card" :class="service.tone" :disabled="busy" @click="send(service.prompt)"><div class="service-card-top"><span class="service-icon"><AppIcon :name="service.icon" /></span><AppIcon class="service-arrow" name="arrow" /></div><h4>{{ service.title }}</h4><p>{{ service.description }}</p><span class="service-card-action">{{ service.action }}<AppIcon name="chevron" /></span></button>
+              <button v-for="service in SERVICES" :key="service.title" class="service-card" :class="service.tone" :disabled="busy" @click="service.prompt ? send(service.prompt) : policyGuide?.open()"><div class="service-card-top"><span class="service-icon"><AppIcon :name="service.icon" /></span><AppIcon class="service-arrow" name="arrow" /></div><h4>{{ service.title }}</h4><p>{{ service.description }}</p><span class="service-card-action">{{ service.action }}<AppIcon name="chevron" /></span></button>
             </div>
             <div class="suggestion-row"><span><AppIcon name="chat" />也可以问</span><button v-for="q in QUICK_QUESTIONS" :key="q.label" :disabled="busy" @click="send(q.prompt)">{{ q.label }}<AppIcon name="plus" /></button></div>
-            <div class="welcome-footnote"><AppIcon name="globe" /><span>航班与订单均为仿真数据 · 出行日期以美国东部时间为准</span></div>
+            <div class="welcome-footnote"><AppIcon name="globe" /><span>航班与订单均为仿真数据 · 国内航线使用北京时间，美国航线使用美东时间</span></div>
           </section>
 
           <section v-else class="message-list" aria-label="对话记录" :aria-busy="busy">
@@ -115,7 +115,7 @@
             <textarea id="ask" ref="inputRef" v-model="input" rows="1" :placeholder="busy ? '可以先写下一个问题，当前回复完成后发送…' : '告诉我你的出行计划，或问一个旅行问题…'" @input="autosize" @keydown="onComposerKeydown"></textarea>
             <div class="composer-bottom"><span class="composer-capability"><AppIcon name="chat" />{{ busy ? '正在为你处理，请稍候' : '查航班 · 办业务 · 问政策' }}</span><button class="send-button" type="submit" :disabled="busy || !input.trim()" :aria-label="busy ? '正在处理，暂不能发送' : '发送消息'"><span v-if="busy" class="spinner"></span><template v-else><span>发送</span><AppIcon name="arrowUp" /></template></button></div>
           </form>
-          <div class="composer-footer"><span><AppIcon name="shield" />重要操作由你确认</span><span class="keyboard-hint">Enter 发送<span> · </span>Shift + Enter 换行</span><span class="mobile-disclaimer">仿真数据 · 美国东部时间</span></div>
+          <div class="composer-footer"><span><AppIcon name="shield" />重要操作由你确认</span><span class="keyboard-hint">Enter 发送<span> · </span>Shift + Enter 换行</span><span class="mobile-disclaimer">仿真航班 · 请核对时区</span></div>
         </div>
       </div>
       <div class="sr-only" role="status">{{ announcement }}</div>
@@ -128,6 +128,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import PolicyGuide from './components/PolicyGuide.vue'
+import FlightBoard from './components/FlightBoard.vue'
 import AppIcon from './components/AppIcon.vue'
 import ConfirmationCard from './components/ConfirmationCard.vue'
 import { SERVICE_LINES, lineOf } from './agents'
@@ -135,15 +137,16 @@ import { TOOL_LABELS, describeTool } from './i18n/zh'
 import { applyEvent, createEventParser, removeSession, restoreSessions, settleConfirmation, receiptText } from './chat'
 import type { Message, Session } from './chat'
 
-const props = defineProps<{ account: { name: string; initials: string; tier: string; nonce: string }; demo: boolean }>()
+const props = defineProps<{ account: { name: string; initials: string; tier: string; membership: string; nonce: string }; demo: boolean }>()
 const emit = defineEmits<{ logout: []; expired: [] }>()
+const policyGuide = ref<InstanceType<typeof PolicyGuide>>()
 const API_URL = '/api/chat'
 const HEALTH_URL = '/api/health'
 const SERVICES = [
-  { title: '航班与订票', description: '寻找合适的航班，安排下一程', action: '查询航班', icon: 'plane', tone: 'blue', prompt: '后天从纽约 JFK 飞西雅图 SEA 有哪些直飞航班？' },
+  { title: '航班与订票', description: '寻找合适的航班，安排下一程', action: '查询航班', icon: 'plane', tone: 'blue', prompt: '后天北京到上海有哪些直飞航班？' },
   { title: '我的订单', description: '查看行程，管理乘客与行李', action: '查看我的订单', icon: 'ticket', tone: 'teal', prompt: '帮我查一下我名下都有哪些订单' },
   { title: '退改与补偿', description: '计划有变？一起找到解决办法', action: '了解退改规则', icon: 'exchange', tone: 'amber', prompt: '我想了解机票退改签和航班延误补偿的规则' },
-  { title: '出行政策', description: '行李、保险与会员权益，一问即知', action: '咨询出行政策', icon: 'book', tone: 'violet', prompt: '金卡会员坐经济舱能免费托运几件行李？' },
+  { title: '出行政策', description: '行李、保险与会员权益，一问即知', action: '查政策与试算费用', icon: 'book', tone: 'violet', prompt: null },
 ]
 const QUICK_QUESTIONS = [
   { label: '托运行李额度', prompt: '金卡会员坐经济舱能免费托运几件行李？' },

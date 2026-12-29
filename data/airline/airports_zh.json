@@ -34,5 +34,317 @@
     "city_zh": "旧金山",
     "name_en": "San Francisco International",
     "name_zh": "旧金山国际机场"
+  },
+  "PEK": {
+    "city": "Beijing",
+    "city_zh": "北京",
+    "name_en": "Beijing Capital International",
+    "name_zh": "北京首都国际机场",
+    "region": "CN",
+    "terminal": "T3"
+  },
+  "PKX": {
+    "city": "Beijing",
+    "city_zh": "北京",
+    "name_en": "Beijing Daxing International",
+    "name_zh": "北京大兴国际机场",
+    "region": "CN",
+    "terminal": "T1"
+  },
+  "SHA": {
+    "city": "Shanghai",
+    "city_zh": "上海",
+    "name_en": "Shanghai Hongqiao International",
+    "name_zh": "上海虹桥国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "PVG": {
+    "city": "Shanghai",
+    "city_zh": "上海",
+    "name_en": "Shanghai Pudong International",
+    "name_zh": "上海浦东国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "CAN": {
+    "city": "Guangzhou",
+    "city_zh": "广州",
+    "name_en": "Guangzhou Baiyun International",
+    "name_zh": "广州白云国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "SZX": {
+    "city": "Shenzhen",
+    "city_zh": "深圳",
+    "name_en": "Shenzhen Bao'an International",
+    "name_zh": "深圳宝安国际机场",
+    "region": "CN",
+    "terminal": "T3"
+  },
+  "CTU": {
+    "city": "Chengdu",
+    "city_zh": "成都",
+    "name_en": "Chengdu Shuangliu International",
+    "name_zh": "成都双流国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "TFU": {
+    "city": "Chengdu",
+    "city_zh": "成都",
+    "name_en": "Chengdu Tianfu International",
+    "name_zh": "成都天府国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "CKG": {
+    "city": "Chongqing",
+    "city_zh": "重庆",
+    "name_en": "Chongqing Jiangbei International",
+    "name_zh": "重庆江北国际机场",
+    "region": "CN",
+    "terminal": "T3"
+  },
+  "HGH": {
+    "city": "Hangzhou",
+    "city_zh": "杭州",
+    "name_en": "Hangzhou Xiaoshan International",
+    "name_zh": "杭州萧山国际机场",
+    "region": "CN",
+    "terminal": "T4"
+  },
+  "NKG": {
+    "city": "Nanjing",
+    "city_zh": "南京",
+    "name_en": "Nanjing Lukou International",
+    "name_zh": "南京禄口国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "XIY": {
+    "city": "Xi'an",
+    "city_zh": "西安",
+    "name_en": "Xi'an Xianyang International",
+    "name_zh": "西安咸阳国际机场",
+    "region": "CN",
+    "terminal": "T3"
+  },
+  "WUH": {
+    "city": "Wuhan",
+    "city_zh": "武汉",
+    "name_en": "Wuhan Tianhe International",
+    "name_zh": "武汉天河国际机场",
+    "region": "CN",
+    "terminal": "T3"
+  },
+  "CSX": {
+    "city": "Changsha",
+    "city_zh": "长沙",
+    "name_en": "Changsha Huanghua International",
+    "name_zh": "长沙黄花国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "CGO": {
+    "city": "Zhengzhou",
+    "city_zh": "郑州",
+    "name_en": "Zhengzhou Xinzheng International",
+    "name_zh": "郑州新郑国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "XMN": {
+    "city": "Xiamen",
+    "city_zh": "厦门",
+    "name_en": "Xiamen Gaoqi International",
+    "name_zh": "厦门高崎国际机场",
+    "region": "CN",
+    "terminal": "T3"
+  },
+  "FOC": {
+    "city": "Fuzhou",
+    "city_zh": "福州",
+    "name_en": "Fuzhou Changle International",
+    "name_zh": "福州长乐国际机场",
+    "region": "CN",
+    "terminal": "T1"
+  },
+  "TAO": {
+    "city": "Qingdao",
+    "city_zh": "青岛",
+    "name_en": "Qingdao Jiaodong International",
+    "name_zh": "青岛胶东国际机场",
+    "region": "CN",
+    "terminal": "T1"
+  },
+  "TNA": {
+    "city": "Jinan",
+    "city_zh": "济南",
+    "name_en": "Jinan Yaoqiang International",
+    "name_zh": "济南遥墙国际机场",
+    "region": "CN",
+    "terminal": "T1"
+  },
+  "TSN": {
+    "city": "Tianjin",
+    "city_zh": "天津",
+    "name_en": "Tianjin Binhai International",
+    "name_zh": "天津滨海国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "DLC": {
+    "city": "Dalian",
+    "city_zh": "大连",
+    "name_en": "Dalian Zhoushuizi International",
+    "name_zh": "大连周水子国际机场",
+    "region": "CN",
+    "terminal": "T1"
+  },
+  "SHE": {
+    "city": "Shenyang",
+    "city_zh": "沈阳",
+    "name_en": "Shenyang Taoxian International",
+    "name_zh": "沈阳桃仙国际机场",
+    "region": "CN",
+    "terminal": "T3"
+  },
+  "HRB": {
+    "city": "Harbin",
+    "city_zh": "哈尔滨",
+    "name_en": "Harbin Taiping International",
+    "name_zh": "哈尔滨太平国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "CGQ": {
+    "city": "Changchun",
+    "city_zh": "长春",
+    "name_en": "Changchun Longjia International",
+    "name_zh": "长春龙嘉国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "KMG": {
+    "city": "Kunming",
+    "city_zh": "昆明",
+    "name_en": "Kunming Changshui International",
+    "name_zh": "昆明长水国际机场",
+    "region": "CN",
+    "terminal": "T1"
+  },
+  "LJG": {
+    "city": "Lijiang",
+    "city_zh": "丽江",
+    "name_en": "Lijiang Sanyi International",
+    "name_zh": "丽江三义国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "KWE": {
+    "city": "Guiyang",
+    "city_zh": "贵阳",
+    "name_en": "Guiyang Longdongbao International",
+    "name_zh": "贵阳龙洞堡国际机场",
+    "region": "CN",
+    "terminal": "T3"
+  },
+  "NNG": {
+    "city": "Nanning",
+    "city_zh": "南宁",
+    "name_en": "Nanning Wuxu International",
+    "name_zh": "南宁吴圩国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "KWL": {
+    "city": "Guilin",
+    "city_zh": "桂林",
+    "name_en": "Guilin Liangjiang International",
+    "name_zh": "桂林两江国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "HAK": {
+    "city": "Haikou",
+    "city_zh": "海口",
+    "name_en": "Haikou Meilan International",
+    "name_zh": "海口美兰国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "SYX": {
+    "city": "Sanya",
+    "city_zh": "三亚",
+    "name_en": "Sanya Phoenix International",
+    "name_zh": "三亚凤凰国际机场",
+    "region": "CN",
+    "terminal": "T1"
+  },
+  "URC": {
+    "city": "Urumqi",
+    "city_zh": "乌鲁木齐",
+    "name_en": "Urumqi Tianshan International",
+    "name_zh": "乌鲁木齐天山国际机场",
+    "region": "CN",
+    "terminal": "T4"
+  },
+  "LHW": {
+    "city": "Lanzhou",
+    "city_zh": "兰州",
+    "name_en": "Lanzhou Zhongchuan International",
+    "name_zh": "兰州中川国际机场",
+    "region": "CN",
+    "terminal": "T3"
+  },
+  "LXA": {
+    "city": "Lhasa",
+    "city_zh": "拉萨",
+    "name_en": "Lhasa Gonggar International",
+    "name_zh": "拉萨贡嘎国际机场",
+    "region": "CN",
+    "terminal": "T3"
+  },
+  "HET": {
+    "city": "Hohhot",
+    "city_zh": "呼和浩特",
+    "name_en": "Hohhot Baita International",
+    "name_zh": "呼和浩特白塔国际机场",
+    "region": "CN",
+    "terminal": "T1"
+  },
+  "TYN": {
+    "city": "Taiyuan",
+    "city_zh": "太原",
+    "name_en": "Taiyuan Wusu International",
+    "name_zh": "太原武宿国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "NGB": {
+    "city": "Ningbo",
+    "city_zh": "宁波",
+    "name_en": "Ningbo Lishe International",
+    "name_zh": "宁波栎社国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "KHN": {
+    "city": "Nanchang",
+    "city_zh": "南昌",
+    "name_en": "Nanchang Changbei International",
+    "name_zh": "南昌昌北国际机场",
+    "region": "CN",
+    "terminal": "T2"
+  },
+  "HFE": {
+    "city": "Hefei",
+    "city_zh": "合肥",
+    "name_en": "Hefei Xinqiao International",
+    "name_zh": "合肥新桥国际机场",
+    "region": "CN",
+    "terminal": "T1"
   }
 }

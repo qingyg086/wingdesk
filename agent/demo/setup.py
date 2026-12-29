@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core import clock, demo                                        # noqa: E402
 from core.identity import provision, transaction                    # noqa: E402
-from database.demo_data import default_database, rebase             # noqa: E402
+from database.demo_data import default_database, rebase, roll             # noqa: E402
 from database.import_airline import connect                         # noqa: E402
 
 MARKER = "one_click_demo"
@@ -68,6 +68,7 @@ def main() -> None:
         sys.exit(f"数据库 {database} 不是完整的演示库，已停止，没有改动任何数据。"
                  "如果是上次启动中断，运行 docker compose -f docker-compose.demo.yml down -v 后重试。")
     if state == "ready":
+        roll(database)
         print("演示数据已就绪，沿用现有数据")
         return
     print("正在准备演示数据…")

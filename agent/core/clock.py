@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 EST = timezone(timedelta(hours=-5), "EST")
+BEIJING_OFFSET = timedelta(hours=13)  # UTC+8 relative to fixed UTC-5
 FIXED_NOW = datetime(2026, 4, 15, 15, 0, 0)
 ENV_KEY = "WINGDESK_CLOCK"
 MODES = ("fixed", "live")
@@ -48,7 +49,9 @@ def now_text(fixed: bool | None = None) -> str:
     """写进提示词的当前时间，例如 "2026-04-15 15:00:00（星期三，美国东部时间 EST）"。"""
     t = now(fixed)
     weekday = "一二三四五六日"[t.weekday()]
-    return f"{t:%Y-%m-%d %H:%M:%S}（星期{weekday}，美国东部时间 EST）"
+    bj = t + BEIJING_OFFSET
+    return (f"{t:%Y-%m-%d %H:%M:%S}（星期{weekday}，美国东部时间 EST）"
+            f" / {bj:%Y-%m-%d %H:%M:%S}（星期{'一二三四五六日'[bj.weekday()]}，北京时间）")
 
 
 def day_label(days_from_today: int) -> str:

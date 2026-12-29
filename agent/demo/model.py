@@ -18,8 +18,8 @@ from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResu
 from langchain_core.runnables import RunnableLambda
 
 from agents.orchestrator import explicit_human_request
-from core import clock
-from core.policy_rules import expected_nonfree
+from core import clock, timetable
+from core.policy_rules import ancillary_fees, expected_nonfree
 from demo import intent
 from demo.retriever import tokens
 from demo.topics import sections_for
@@ -29,7 +29,7 @@ TIER = {"regular": "普通会员", "silver": "银卡会员", "gold": "金卡会�
 CHUNK_CHARS, CHUNK_SECONDS = 3, 0.012       # 分段输出，便于看到流式效果
 HELP = """当前是演示模式，回复由预设规则生成，只支持固定流程。你可以试试：
 
-- 后天从纽约飞西雅图有哪些航班
+- 后天北京到上海有哪些直飞航班
 - 帮我订后天从纽约到西雅图的经济舱
 - 帮我查一下我名下都有哪些订单
 - 帮我退掉订单 WD003A，行程有变
@@ -125,6 +125,14 @@ class History:
                     self.said, self.last_search, finished = [], None, False
                 text = _text(m.content)
                 if not intent.is_policy_question(text):
+                    # Bind an ordinal to the results visible when the user spoke. A later
+                    # availability recheck can return a shorter list or a different order.
+                    index = intent.ordinal(text)
+                    if (self.last_search and index is not None and not intent.flight_number(text)
+                            and len(intent.airports(text)) < 2):
+                        options = self.last_search[1]
+                        if 0 <= index < len(options) and isinstance(options[index], dict):
+                            text += " " + options[index]["flight_number"]
                     self.said.insert(0, text)
                 self.results, self.outcome, self.feedback = [], None, None
             elif isinstance(m, ToolMessage) and m.tool_call_id in calls:
@@ -170,11 +178,20 @@ def respond(messages) -> AIMessage:
 
 # ------------------------------------------------------------------ 航班查询
 def _route(h: History):
-    return h.first(lambda t: pair if len(pair := intent.airports(t)) == 2 else None)
+    for text in h.said:
+        if len(pair := intent.airports(text)) == 2:
+            return pair
+        if number := intent.flight_number(text):
+            return intent.ROUTES.get(number)
+
+
+def _today(origin):
+    return (clock.now() + clock.BEIJING_OFFSET).date() if timetable.domestic(origin) else clock.today()
 
 
 def _date(h: History):
-    today = clock.today()
+    route = _route(h)
+    today = _today(route[0]) if route else clock.today()
     return h.first(lambda t: intent.travel_date(t, today))
 
 
@@ -184,29 +201,39 @@ def _time(text: str) -> str:
 
 def _flight_table(options: list) -> str:
     rows = ["| 航班 | 起飞 | 到达 | 基础经济舱 | 经济舱 | 商务舱 |", "|---|---|---|---|---|---|"]
-    for option in options:
+    for index, option in enumerate(options, 1):
         for f in option if isinstance(option, list) else [option]:
             fares = " | ".join(f"${f['prices'][c]}（余 {f['available_seats'][c]}）" for c in CABIN)
+            if "time_zone" in f:
+                dep = f["origin_name"].replace("国际机场", "").removesuffix("机场")
+                arr = f["destination_name"].replace("国际机场", "").removesuffix("机场")
+                rows.append(f"| {index}. {f['flight_number']} · {f['aircraft']} | "
+                            f"{_time(f['departure_time'])} {dep} {f['origin_terminal']} | "
+                            f"{_time(f['arrival_time'])} {arr} {f['destination_terminal']} | {fares} |")
+                continue
             rows.append(f"| {f['flight_number']} {intent.CITY[f['origin']]} → {intent.CITY[f['destination']]} | "
                         f"{_time(f['scheduled_departure_time_est'])} | {_time(f['scheduled_arrival_time_est'])} | {fares} |")
     return "\n".join(rows)
 
 
 def _no_flights(origin: str, destination: str, day: str) -> str:
-    hint = "当天的航班已停止售票，请换一个日期。" if day <= clock.today().isoformat() else "可以换一个日期或航线再试。"
+    hint = "当天的航班已停止售票，请换一个日期。" if day <= _today(origin).isoformat() else "可以换一个日期或航线再试。"
     return f"{day} 从{intent.CITY[origin]}到{intent.CITY[destination]}没有可预订的航班。{hint}"
 
 
 def _ask_route(route, day) -> AIMessage:
     if not route:
-        cities = "、".join(f"{name} {code}" for code, name in intent.CITY.items())
+        cities = "、".join(f"{name} {code}" for code, name in intent.CITY.items() if code in intent.AIRPORTS)
         return say(f"请告诉我出发城市和到达城市。演示数据覆盖：{cities}。")
     return say(f"你想哪天从{intent.CITY[route[0]]}飞往{intent.CITY[route[1]]}？可以说「后天」或具体日期。")
 
 
 def _search(messages) -> AIMessage:
     h = History(messages)
-    if not (intent.airports(h.latest) or intent.travel_date(h.latest, clock.today())
+    number = intent.flight_number(h.latest)
+    if number and number not in intent.ROUTES:
+        return say(f"时刻表里没有 {number}，请核对航班号。")
+    if not (number or intent.airports(h.latest) or intent.travel_date(h.latest, clock.today())
             or re.search(r"航班|机票|飞|中转|转机", h.latest)):
         return say(HELP)
     route, day = _route(h), _date(h)
@@ -215,12 +242,17 @@ def _search(messages) -> AIMessage:
     origin, destination = route
     where = {"origin": origin, "destination": destination, "date": day}
     onestop_only = bool(re.search(r"中转|转机", h.latest))
+    if number and not onestop_only:
+        where["flight_number"] = number
     direct = None if onestop_only else h.result("search_direct_flight", **where)
     if direct is None and not onestop_only:
         return call("search_direct_flight", **where)
+    zone = "北京时间" if timetable.domestic(origin) else "美国东部时间"
+    if number and not onestop_only and not direct:
+        return say(f"{day} 在这条航线上没有可订的 {number}。")
     if direct:
         return say(f"{day} 从{intent.CITY[origin]}到{intent.CITY[destination]}有 {len(direct)} 个直飞航班"
-                   f"（时间均为美国东部时间）：\n\n{_flight_table(direct)}\n\n"
+                   f"（{zone}，美元）：\n\n{_flight_table(direct)}\n\n"
                    f"想订的话，直接说「帮我订 {direct[0]['flight_number']} 经济舱」。")
     onestop = h.result("search_onestop_flight", **where)
     if onestop is None:
@@ -229,7 +261,7 @@ def _search(messages) -> AIMessage:
         return say(_no_flights(origin, destination, day))
     lead = "" if onestop_only else "没有可预订的直飞航班，"
     return say(f"{day} 从{intent.CITY[origin]}到{intent.CITY[destination]}{lead}找到 {len(onestop)} 个一次中转方案"
-               f"（时间均为美国东部时间）：\n\n{_flight_table(onestop)}\n\n演示模式只支持预订直飞航班。")
+               f"（{zone}，美元）：\n\n{_flight_table(onestop)}\n\n演示模式只支持预订直飞航班。")
 
 
 # ------------------------------------------------------------------ 订票
@@ -248,19 +280,25 @@ def _book(messages) -> AIMessage:
 
     number, route = _wanted_flight(h)
     day = _date(h) or (h.last_search[0]["date"] if h.last_search else None)
+    if number and not route:
+        return say(f"时刻表里没有 {number}，请核对航班号。")
     if not (route and day):
         return _ask_route(route, day)
 
     origin, destination = route
     where = {"origin": origin, "destination": destination, "date": day}
+    if number:
+        where["flight_number"] = number
     flights = h.result("search_direct_flight", **where)
     if flights is None:
         return call("search_direct_flight", **where)
+    if number and not flights:
+        return say(f"{day} 在这条航线上没有可订的 {number}。")
     if not flights:
         return say(_no_flights(origin, destination, day) + "演示模式只支持预订直飞航班。")
-    flight = next((f for f in flights if f["flight_number"] == number), None if number else flights[0])
-    if not flight:
-        return say(f"{day} 没有可预订的 {number}。当天可选的航班：\n\n{_flight_table(flights)}")
+    if not number and len(flights) > 1:
+        return say(f"{day} 有多班直飞，请告诉我航班号或第几班（北京时间，美元）。\n\n{_flight_table(flights)}")
+    flight = flights[0]
     cabin = h.first(intent.cabin)
     if not cabin:
         return say(f"{day} 的 {flight['flight_number']} 可以预订，你想坐哪个舱位？\n\n{_flight_table([flight])}")
@@ -270,7 +308,7 @@ def _book(messages) -> AIMessage:
         return call("get_user_details")
     total_bags, insured = h.first(intent.bags) or 0, h.first(intent.insurance) or "no"
     paid_bags = expected_nonfree(total_bags, user["membership"], cabin, 1)
-    expression = f"{flight['prices'][cabin]} + {18 if insured == 'yes' else 0} + 35 * {paid_bags}"
+    expression = f"{flight['prices'][cabin]} + {ancillary_fees(paid_bags, 1, insured == 'yes')}"
     total = h.result("calculate", expression=expression)
     if total is None:
         return call("calculate", expression=expression)
@@ -279,7 +317,8 @@ def _book(messages) -> AIMessage:
     if not methods:
         return say("账户里没有这种支付方式，请换一种。")
     passenger = user["saved_passengers"][0]
-    return call("book_reservation", origin=origin, destination=destination, flight_type="one_way", cabin=cabin,
+    return call("book_reservation", origin=flight["origin"], destination=flight["destination"],
+                flight_type="one_way", cabin=cabin,
                 flights=[{"flight_number": flight["flight_number"], "date": day}], passengers=[passenger],
                 payment_methods=[{"payment_id": methods[0]["id"], "amount": int(float(total))}],
                 total_baggages=total_bags, nonfree_baggages=paid_bags, insurance=insured)
@@ -287,15 +326,13 @@ def _book(messages) -> AIMessage:
 
 def _wanted_flight(h: History):
     """返回 (航班号, 航线)。航班号、「就这个」和城市名都可能指定航班，以最近一次说的为准。"""
-    searched, options = h.last_search or ({}, [])
+    searched = h.last_search[0] if h.last_search else None
     for text in h.said:
         if number := intent.flight_number(text):
-            return number, intent.ROUTES.get(number)
+            pair = intent.airports(text)
+            return number, pair if len(pair) == 2 else intent.ROUTES.get(number)
         if len(pair := intent.airports(text)) == 2:
             return None, pair
-        index = intent.ordinal(text)
-        if index is not None and index < len(options) and isinstance(options[index], dict):
-            return options[index]["flight_number"], (searched["origin"], searched["destination"])
     return None, (searched["origin"], searched["destination"]) if searched else None
 
 
@@ -407,10 +444,20 @@ def _select_policy(request: dict) -> AIMessage:
     """从检索结果里选小节。输出格式与正式模型相同，由 agents/policy.py 渲染条款原文。"""
     query, candidates = request["query"], request["candidates"]
     latest = query.rsplit("补充：", 1)[-1]
-    wanted = {f"{source}#{section}" for source, section in sections_for(latest)}
+    if re.search(r"兽医|每.*磅|每公斤.*美元|电子烟|汇率", latest):
+        return say('{"behavior":"unknown"}')
+    asks_usage = "充电宝" in latest and re.search(r"飞行|机上|途中|飞到一半", latest) and re.search(r"使用|充电|供电", latest.replace("充电宝", ""))
+    if asks_usage and not re.search(r"随身|携带|托运", latest):
+        return say('{"behavior":"unknown"}')
+    if re.search(r"行李.*(几件|多少件|额度)", latest) and not re.search(r"随身|手提|登机箱|托运|免费", latest):
+        return say('{"behavior":"clarify","question":"baggage_type"}')
+    if re.search(r"赔偿|补偿", latest) and not re.search(r"延误|晚点|取消|行李|航班|破损|丢失", latest):
+        return say('{"behavior":"clarify","question":"compensation_type"}')
+    wanted = {f"{source}#{section}" for source, section in sections_for(query)}
     chosen = [i for i, c in enumerate(candidates) if c["citation"] in wanted]
     if chosen:
-        return say(json.dumps({"behavior": "answer", "sources": chosen}))
+        partial = asks_usage or re.search(r"学生.*折|打几折", latest)
+        return say(json.dumps({"behavior": "partial" if partial else "answer", "sources": chosen}))
     terms = set(tokens(latest))
     overlap = len(terms & set(tokens(candidates[0]["text"]))) / max(1, len(terms))
     # 没有收录的问法只给出最接近的一节，并提示资料可能不完整。

@@ -17,6 +17,7 @@ L1 政策问答缓存：默认只对完全相同的预置问法直接回复，�
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -24,7 +25,17 @@ from typing import Any
 
 from dotenv import dotenv_values
 
-COLLECTION_NAME = "wingdesk_qa_v2"
+def policy_cache_name():
+    """Stale cached answers must never shadow the current policy corpus."""
+    data = Path(__file__).resolve().parents[2] / "data" / "airline"
+    digest = hashlib.sha256()
+    for path in [data / "cache" / "preset_qa.json", *sorted((data / "policy").glob("*/*.md"))]:
+        digest.update(path.relative_to(data).as_posix().encode())
+        digest.update(path.read_bytes())
+    return f"wingdesk_qa_v2_{digest.hexdigest()[:12]}"
+
+
+COLLECTION_NAME = policy_cache_name()
 MODE_ENV = "SEMANTIC_CACHE_MODE"
 MODES = ("exact", "semantic")
 ENV_FILE = Path(__file__).resolve().parents[2] / "agent" / ".env"

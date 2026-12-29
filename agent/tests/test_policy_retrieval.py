@@ -164,7 +164,9 @@ async def test_clarification_keeps_multiple_turns_and_new_topic_resets():
 def test_answer_checks_flag_made_up_citations_and_unsupported_claims():
     from scripts.bench_policy_answers import load_titles, score_row
     titles = load_titles()
-    assert {'托运行李政策', '危险品与限制携带物品'} <= titles and len(titles) == 25
+    assert {'托运行李政策', '危险品与限制携带物品', '国内航班与机场选择', '中转与衔接',
+            '订单回执与报销凭证', '票价与舱位选择'} <= titles
+    assert titles == {row['title'] for row in retrieval.corpus()[0]}
     rule = {'behavior': 'unknown', 'must_include_any': [['没有', '未']], 'must_not_include': ['禁止使用']}
     bad = score_row({'answer': '飞行中禁止使用充电宝。《旅客运输总条件》第 5.2 节', 'tools': []}, rule, titles)
     assert not bad['passed'] and bad['fabricated_citations'] == ['旅客运输总条件']
@@ -176,7 +178,7 @@ def test_answer_checks_flag_made_up_citations_and_unsupported_claims():
 
 def test_real_section_names_in_brackets_are_not_counted_as_made_up():
     from scripts.bench_policy_answers import load_sections, load_titles, score_row
-    rule = {'behavior': 'answer', 'must_include_any': [['申报']]}
-    row = {'answer': '需在值机时申报。《锂电池与充电宝》', 'tools': [{'name': 'query_vector_db', 'content': '{}'}]}
+    rule = {'behavior': 'answer', 'must_include_any': [['批准']]}
+    row = {'answer': '需事先取得航空公司批准。《锂电池与充电宝》', 'tools': [{'name': 'query_vector_db', 'content': '{}'}]}
     assert score_row(row, rule, load_titles(), load_sections())['passed']
-    assert not score_row(dict(row, answer='需在值机时申报。《锂电池运输条例》'), rule, load_titles(), load_sections())['passed']
+    assert not score_row(dict(row, answer='需事先取得航空公司批准。《锂电池运输条例》'), rule, load_titles(), load_sections())['passed']

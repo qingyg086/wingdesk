@@ -104,7 +104,7 @@ def demo_db():
 
 def test_rebase_shifts_everything_by_the_same_offset(demo_db):
     assert demo_db["offset_days"] == OFFSET
-    assert demo_db["generated"] == 5 * 12           # 今天往后第 16–20 天是新生成的
+    assert demo_db["generated"] == 5 * len(dd.load_pools())           # 今天往后第 16–20 天是新生成的
     assert q("SELECT MIN(date) FROM flight_instances")[0][0] == date(2026, 4, 15) + timedelta(days=OFFSET)
     # 订单的航段日期和下单时间平移了同样的天数（与原始 JSON 对比）
     raw = json.loads((dd.DATA / "reservations.json").read_text(encoding="utf-8"))["WD001A"]
@@ -123,7 +123,7 @@ def test_window_is_filled_and_today_is_not_bookable(demo_db):
     for d in range(1, HORIZON + 1):
         n = q("SELECT COUNT(*) FROM flight_instances WHERE date=%s AND status='available'",
               today + timedelta(days=d))[0][0]
-        assert n == 12, f"今天往后第 {d} 天只有 {n} 个可订航班"
+        assert n == len(dd.load_pools()), f"今天往后第 {d} 天只有 {n} 个可订航班"
     # 今天的航班状态和当前时刻一致：没有"未起飞却已降落 / 飞行中"，也没有"该起飞了还在准点"
     assert q("SELECT COUNT(*) FROM flight_instances WHERE status IN ('landed', 'flying') "
              "AND actual_departure_time_est > %s", NOW)[0][0] == 0
@@ -140,8 +140,8 @@ def test_roll_is_idempotent_and_moves_forward(demo_db):
     assert dd.roll(DEMO_DB, now=NOW, horizon=HORIZON) == {"generated": 0, "day_of": 0, "progressed": 0}
     later = NOW + timedelta(days=2)
     stats = dd.roll(DEMO_DB, now=later, horizon=HORIZON)
-    assert stats["generated"] == 24                  # 窗口往后移了 2 天
-    assert stats["day_of"] == 24                      # 明天、后天的航班到了起飞当天（或已过去）
+    assert stats["generated"] == 2 * len(dd.load_pools())                  # 窗口往后移了 2 天
+    assert stats["day_of"] == 2 * len(dd.load_pools())                      # 明天、后天的航班到了起飞当天（或已过去）
     assert q("SELECT COUNT(*) FROM flight_instances WHERE date<%s AND status IN "
              "('available', 'on time', 'delayed', 'flying')", later.date() - timedelta(days=1))[0][0] == 0
 
@@ -154,7 +154,7 @@ def test_mysql_backend_with_live_clock(demo_db, monkeypatch):
     db = MySQLBackend(DEMO_DB, pool_size=1)
     day = (NOW.date() + timedelta(days=5)).isoformat()
     assert json.loads(db.search_direct_flight("JFK", "SEA", day))
-    codes = [c for (c,) in q("SELECT code FROM airports")]
+    codes = [c for c, a in dd.timetable.AIRPORTS.items() if a.get("region") != "CN"]
     plans = [p for o in codes for dst in codes if o != dst
              for p in json.loads(db.search_onestop_flight(o, dst, day))]
     assert plans

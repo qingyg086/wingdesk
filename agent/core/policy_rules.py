@@ -7,7 +7,12 @@ arguments. They return a useful tool error so the agent can correct its call.
 from collections import Counter
 from datetime import datetime, timedelta
 
+from core import timetable
 
+EXTRA_BAG_USD = 35
+INSURANCE_USD = 18
+MIN_CONNECTION_MINUTES = 60
+MAX_CONNECTION_MINUTES = 360
 FREE_BAGS = {
     "regular": {"basic_economy": 0, "economy": 1, "business": 2},
     "silver": {"basic_economy": 1, "economy": 2, "business": 3},
@@ -22,6 +27,11 @@ COMPENSATION_PER_PASSENGER = {"cancelled": 120, "delayed": 60}
 def expected_nonfree(total: int, membership: str, cabin: str, passengers: int) -> int:
     """Baggage counts are for the entire order; allowance is per passenger."""
     return max(0, total - FREE_BAGS[membership][cabin] * passengers)
+
+
+def ancillary_fees(nonfree: int, passengers: int, insured: bool) -> int:
+    """New booking extras are charged once for the entire itinerary."""
+    return nonfree * EXTRA_BAG_USD + (passengers * INSURANCE_USD if insured else 0)
 
 
 def validate_booking(user: dict, args: dict) -> str | None:
@@ -84,7 +94,7 @@ def validate_baggage_update(user: dict, reservation: dict, args: dict, *, cabin:
 
 
 def has_departed(leg: dict, now: datetime) -> bool:
-    return leg["status"] in ("flying", "landed") or leg["departure"] <= now
+    return leg["status"] in ("flying", "landed") or (leg["status"] != "cancelled" and leg["departure"] <= now)
 
 
 def validate_itinerary(origin: str, destination: str, flight_type: str, legs: list[dict]) -> str | None:
@@ -96,6 +106,11 @@ def validate_itinerary(origin: str, destination: str, flight_type: str, legs: li
             return "Error: flights do not connect; each flight must depart from the previous arrival airport"
         if leg["departure"] < previous["arrival"]:
             return "Error: flights overlap; each flight must depart after the previous one arrives"
+        turnaround = flight_type == "round_trip" and leg["origin"] == destination
+        if timetable.domestic(leg["origin"]) and not turnaround:
+            wait = (leg["departure"] - previous["arrival"]).total_seconds() / 60
+            if not MIN_CONNECTION_MINUTES <= wait <= MAX_CONNECTION_MINUTES:
+                return "Error: domestic connections require 60 to 360 minutes at the same airport"
     end = origin if flight_type == "round_trip" else destination
     if legs[0]["origin"] != origin or legs[-1]["destination"] != end or (
             flight_type == "round_trip" and destination not in [leg["destination"] for leg in legs[:-1]]):

@@ -38,9 +38,9 @@ class AgentSpec:
 
 
 _FLIGHT_SEARCH_BASE = """你负责帮用户查询航班和航线，只做查询，不能下单或修改订单。
-- 用户说城市名时，用 list_all_airports 找到对应的机场代码。
-- 查某天能订的航班：用 search_direct_flight（直飞）和 search_onestop_flight（一次中转）。
-{routes}- 列出结果时说明航班号、起降时间（美东时间）、各舱位价格和余座。
+- 用户指定机场时用 list_all_airports 查代码，城市名可直接查询。
+- 查某天能订的航班：用 search_direct_flight（直飞）和 search_onestop_flight（一次中转）。只知道航班号时可向直飞工具传 flight_number 和 date。
+{routes}- 列出结果时说明航班号、机场、航站楼和机型（如有）、当地起降时间及时区、各舱位价格和余座。
 - 用户想订票时，告诉他可以直接说"帮我订这个航班"。"""
 _ROUTES_LINE = "- 只想了解两地之间有哪些走法、经哪里转、要不要两次中转：用 query_flight_routes（不含余座和价格）。\n"
 

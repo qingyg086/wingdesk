@@ -22,7 +22,7 @@
 import { ref, onMounted } from 'vue'
 import Desk from './Desk.vue'
 
-const account = ref<{ name: string; initials: string; tier: string; nonce: string } | null>(null)
+const account = ref<{ name: string; initials: string; tier: string; membership: string; nonce: string } | null>(null)
 const demo = ref<{ username: string; password: string } | null>(null)
 const username = ref(''), password = ref(''), busy = ref(true), error = ref('')
 const headers = { 'X-WingDesk': '1', 'Content-Type': 'application/json' }
@@ -54,7 +54,7 @@ async function loadProfile() {
   const p = await res.json()
   account.value = {
     name: p.first_name + ' ' + p.last_name, initials: p.first_name[0] + p.last_name[0],
-    tier: tiers[p.membership] ?? '旅客', nonce: p.nonce,
+    membership: p.membership, tier: tiers[p.membership] ?? '旅客', nonce: p.nonce,
   }
   return true
 }

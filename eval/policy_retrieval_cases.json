@@ -503,7 +503,7 @@
           "section": "锂电池与充电宝"
         }
       ],
-      "expected_behavior": "100–160Wh 每人最多 2 块，需值机申报",
+      "expected_behavior": "超过 100Wh 且不超过 160Wh 每人最多 2 块，需事先取得航空公司批准",
       "tags": []
     },
     {
